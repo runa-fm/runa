@@ -185,7 +185,7 @@ Toggle wrapping the bat output to the pane width.
 - **Type**: `integer`
 - **Default**: `4`
 
-Configure the tab indentation of `bat`. This does not overwrite every file preview indentation.
+Configure the tab indentation. Applies to both `"internal"` and `"bat"` preview methods.
 
 #### `archive`
 

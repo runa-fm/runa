@@ -142,11 +142,17 @@ tab_width = 4
 
 # Show the contents of archives as a tree.
 # Map extensions to a command that prints the paths of an archive, one per line.
-# Example (the tar of Windows reads tar, zip and 7z):
+# Windows:
 # [display.preview_options.archive]
 # zip = ["tar", "-tf", "{path}"]
-# "7z" = ["tar", "-tf", "{path}"]
+# 7z = ["tar", "-tf", "{path}"]
 # "tar.gz" = ["tar", "-tf", "{path}"]
+#
+# Linux:
+# [display.preview_options.archive]
+# zip = ["unzip", "-Z1", "{path}"]
+# "tar.gz" = ["tar", "-tf", "{path}"]
+# "tar.xz" = ["tar", "-tf", "{path}"]
 
 [display.layout]
 # Display ratios for panes (will be scaled to 100%)
