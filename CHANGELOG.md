@@ -2,7 +2,9 @@
 
 All the changes made to runa are documented here.
 
-## [0.16.0] - UNRELEASED
+## [0.16.0] - 2026-11-29
+
+#### Customizable command output widgets, trash/recycle-bin view and more.
 
 ### Added
 - **Command outputs**: Commands now can output overlays and multi-line ANSI message widgets (`output = "overlay"` or `"message"`).
@@ -24,6 +26,7 @@ All the changes made to runa are documented here.
 - **Dependencies**:
     - Updated `notify` to `9.0.0`.
     - Updated `trash` to `5.4.0`.
+    - Added `rustix` on Unix for process-group cancellation.
 - **Dev dependencies**: Removed `filetime` dev dependency in favour of `std::fs::set_times`.
 - **Fedora spec**: Updated `License` tag after dependency update.
 - **Refactor**:
