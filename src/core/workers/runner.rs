@@ -123,7 +123,6 @@ fn send_spawn_error(
 }
 
 /// Spawns a non-terminal command with null stdin and configured stdio.
-/// On Unix, child processes may still open `/dev/tty`, so common prompt env vars are disabled for output modes.
 fn spawn(
     program: &Path,
     args: &[OsString],

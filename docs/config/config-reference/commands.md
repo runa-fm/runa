@@ -51,7 +51,7 @@ Runs the command in the background and shows its stdout and stderr inside runa w
 - `"overlay"` — Opens a scrollable modal overlay showing the command's output. Scroll with `j`/`k` or `Up`/`Down`, `PgUp`/`PgDn`, `g`/`G` or `Home`/`End`, pan horizontally with `h`/`l` or `Left`/`Right` (`0` resets horizontal scroll), and close with `q` or `Esc`. Closing the overlay while the command is still running stops it.
 - `"message"` — Shows up to 12 lines of output in a timed notification message once the command exits. Intended for finite commands.
 
-Setting `output` implies running in the background (`terminal = false`). Commands that may prompt for passwords or passphrases (such as `git push` without a credential helper or unlocked SSH agent, `ssh`, or `sudo`) should run in the terminal instead (omit `output` and keep `terminal = true`).
+Setting `output` implies running in the background (`terminal = false`) and does not accept interactive input. Commands that prompt for input should run in the terminal instead (omit `output`).
 
 ## Working Directory
 
