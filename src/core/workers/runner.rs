@@ -149,11 +149,9 @@ fn spawn(
         command.current_dir(dir);
     }
 
-    if matches!(mode, CommandMode::Message | CommandMode::Overlay { .. }) {
-        command
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GCM_INTERACTIVE", "never");
-    }
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never");
 
     #[cfg(windows)]
     {
@@ -162,7 +160,7 @@ fn spawn(
     }
 
     #[cfg(unix)]
-    if matches!(mode, CommandMode::Overlay { .. }) {
+    {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
