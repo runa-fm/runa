@@ -226,7 +226,7 @@ impl AppState {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            let prompt_text = format!("Overwrite file '{}' ? [Y/n]", name);
+            let prompt_text = format!("Overwrite file '{}' ? [y/N]", name);
             self.enter_input_mode(
                 InputMode::ConfirmOverwrite {
                     is_dir: false,
@@ -257,7 +257,7 @@ impl AppState {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            let prompt_text = format!("Overwrite directory '{}' ? [Y/n]", name);
+            let prompt_text = format!("Overwrite directory '{}' ? [y/N]", name);
             self.enter_input_mode(
                 InputMode::ConfirmOverwrite {
                     is_dir: true,
@@ -304,7 +304,7 @@ impl AppState {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_string();
-                let prompt_text = format!("Overwrite '{}' ? [Y/n]", name);
+                let prompt_text = format!("Overwrite '{}' ? [y/N]", name);
                 self.enter_input_mode(
                     InputMode::ConfirmOverwrite {
                         is_dir: new_path.is_dir(),

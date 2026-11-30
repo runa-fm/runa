@@ -2,6 +2,14 @@
 
 All the changes made to runa are documented here.
 
+## [0.16.2] - UNRELEASED
+
+### Changed
+- **Confirmations**: Default confirmation behaviour for deletion, overwrite and trash confirmations are now set to `N/y`.
+
+---
+
+
 ## [0.16.1] - 2026-11-29
 
 #### Command runner output fix

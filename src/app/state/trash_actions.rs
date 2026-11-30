@@ -98,7 +98,7 @@ impl AppState {
                         items: Arc::from(items),
                         names: Arc::from(names),
                     },
-                    format!("Empty trash ({count} {label})? (y/n)"),
+                    format!("Empty trash ({count} {label})? (y/N)"),
                     None,
                 );
             }
@@ -201,7 +201,7 @@ impl AppState {
                                 items: Arc::from(items),
                                 names: Arc::from(names),
                             },
-                            format!("Permanently delete {count} {label}? (y/n)"),
+                            format!("Permanently delete {count} {label}? (y/N)"),
                             None,
                         );
                     }

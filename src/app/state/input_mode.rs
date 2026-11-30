@@ -69,9 +69,9 @@ impl AppState {
                     InputMode::NewFolder => self.create_folder(workers),
                     InputMode::Rename => self.rename_entry(workers),
                     InputMode::Filter => self.apply_filter(workers),
-                    InputMode::ConfirmDelete { .. } => self.confirm_delete(workers),
-                    InputMode::ConfirmTrash { .. } => self.confirm_trash(workers),
-                    InputMode::ConfirmOverwrite { .. } => self.confirm_overwrite(workers),
+                    InputMode::ConfirmDelete { .. }
+                    | InputMode::ConfirmTrash { .. }
+                    | InputMode::ConfirmOverwrite { .. } => {}
                     InputMode::Find => self.handle_find(workers),
                     InputMode::MoveFile => self.move_file(workers),
                     InputMode::GoToPath => self.handle_go_to_path(workers),
@@ -355,7 +355,7 @@ impl AppState {
             "item".to_string()
         };
 
-        let prompt_text = format!("{} {}? [Y/n]", action_word, item_label);
+        let prompt_text = format!("{} {}? [y/N]", action_word, item_label);
         self.enter_input_mode(
             InputMode::ConfirmDelete {
                 is_trash,
