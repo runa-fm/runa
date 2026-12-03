@@ -20,7 +20,7 @@ use crossterm::event::{KeyCode::*, KeyEvent};
 use crate::app::overlay_stack::OverlayKind;
 use crate::app::{
     ListNav,
-    actions::{ActionMode, InputMode},
+    actions::{ActionMode, ConfirmAction, InputMode},
     keymap::{Action, NavAction, PrefixCommand, SystemAction},
     state::{AppState, KeypressResult},
 };
@@ -69,9 +69,11 @@ impl AppState {
                     InputMode::NewFolder => self.create_folder(workers),
                     InputMode::Rename => self.rename_entry(workers),
                     InputMode::Filter => self.apply_filter(workers),
-                    InputMode::ConfirmDelete { .. }
-                    | InputMode::ConfirmTrash { .. }
-                    | InputMode::ConfirmOverwrite { .. } => {}
+                    InputMode::Confirm(action) => {
+                        if self.config.display().confirm_default_yes() {
+                            self.confirm_action(action, workers);
+                        }
+                    }
                     InputMode::Find => self.handle_find(workers),
                     InputMode::MoveFile => self.move_file(workers),
                     InputMode::GoToPath => self.handle_go_to_path(workers),
@@ -154,16 +156,12 @@ impl AppState {
             }
 
             Char(c) => match mode {
-                InputMode::ConfirmDelete { .. } => {
-                    self.process_confirm_char(workers, c, Self::confirm_delete);
-                    KeypressResult::Consumed
-                }
-                InputMode::ConfirmTrash { .. } => {
-                    self.process_confirm_char(workers, c, Self::confirm_trash);
-                    KeypressResult::Consumed
-                }
-                InputMode::ConfirmOverwrite { .. } => {
-                    self.process_confirm_char(workers, c, Self::confirm_overwrite);
+                InputMode::Confirm(action) => {
+                    if matches!(c, 'y' | 'Y') {
+                        self.confirm_action(action, workers);
+                    }
+
+                    self.exit_input_mode();
                     KeypressResult::Consumed
                 }
                 InputMode::Filter => {
@@ -318,14 +316,46 @@ impl AppState {
         self.actions.exit_mode();
     }
 
-    fn process_confirm_char<F>(&mut self, workers: &Workers, c: char, on_confirm: F)
-    where
-        F: FnOnce(&mut Self, &Workers),
-    {
-        if matches!(c, 'y' | 'Y') {
-            on_confirm(self, workers);
+    /// Enters the confirmation input modes and sets the confirm hint for widgets.
+    pub(super) fn enter_confirm_mode(&mut self, action: ConfirmAction, prompt: String) {
+        let confirm_hint = self.config.display().confirm_hint();
+        self.enter_input_mode(
+            InputMode::Confirm(action),
+            format!("{prompt} {confirm_hint}"),
+            None,
+        );
+    }
+
+    fn confirm_action(&mut self, action: &ConfirmAction, workers: &Workers) {
+        let fileop_tx = workers.fileop_tx();
+
+        match action {
+            ConfirmAction::Delete {
+                is_trash, targets, ..
+            } => {
+                self.actions.action_delete(
+                    &mut self.nav,
+                    fileop_tx,
+                    Arc::clone(targets),
+                    *is_trash,
+                );
+            }
+            ConfirmAction::Trash { empty, items, .. } => {
+                self.confirm_trash(workers, Arc::clone(items), *empty);
+            }
+            ConfirmAction::Overwrite { is_dir, old, new } => {
+                if let Some(old_arc) = old {
+                    self.actions.action_rename_overwrite(
+                        Arc::clone(old_arc),
+                        Arc::clone(new),
+                        fileop_tx,
+                    );
+                } else {
+                    self.actions
+                        .action_create_overwrite(Arc::clone(new), *is_dir, fileop_tx);
+                }
+            }
         }
-        self.exit_input_mode();
     }
 
     // Prompt functions
@@ -355,15 +385,14 @@ impl AppState {
             "item".to_string()
         };
 
-        let prompt_text = format!("{} {}? [y/N]", action_word, item_label);
-        self.enter_input_mode(
-            InputMode::ConfirmDelete {
+        let prompt_text = format!("{} {}?", action_word, item_label);
+        self.enter_confirm_mode(
+            ConfirmAction::Delete {
                 is_trash,
                 targets: Arc::from(targets),
                 names: Arc::from(names),
             },
             prompt_text,
-            None,
         );
     }
 

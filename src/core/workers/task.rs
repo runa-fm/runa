@@ -111,13 +111,13 @@ impl TrashEntry {
 pub(crate) enum TrashOperation {
     List,
     Restore(Vec<trash::TrashItem>),
-    Purge(Vec<trash::TrashItem>),
-    Empty(Vec<trash::TrashItem>),
+    Purge(Arc<[trash::TrashItem]>),
+    Empty(Arc<[trash::TrashItem]>),
 }
 
 /// Supported file system operations the worker can perform.
 pub(crate) enum FileOperation {
-    Delete(Vec<PathBuf>, bool),
+    Delete(Arc<[PathBuf]>, bool),
     Rename {
         old: PathBuf,
         new: PathBuf,

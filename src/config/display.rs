@@ -63,6 +63,7 @@ pub(crate) struct Display {
     scroll_padding: usize,
     toggle_marker_jump: bool,
     instant_preview: bool,
+    confirm_default_yes: bool,
     #[serde(deserialize_with = "deserialize_sort_date_format")]
     sort_date_format: String,
     preview_options: PreviewOptions,
@@ -85,6 +86,7 @@ impl Display {
         preview_underline_color: bool,
         scroll_padding: usize,
         toggle_marker_jump: bool,
+        confirm_default_yes: bool,
         instant_preview: bool,
         sort_date_format: &str,
         preview_options: &PreviewOptions,
@@ -127,6 +129,14 @@ impl Display {
         self.layout.preview_ratio()
     }
 
+    pub(crate) const fn confirm_hint(&self) -> &'static str {
+        if self.confirm_default_yes {
+            "[Y/n]"
+        } else {
+            "[y/N]"
+        }
+    }
+
     /// Get padding string based on entry_padding
     pub(crate) const fn padding_str(&self) -> &'static str {
         // ASCII whitespaces
@@ -158,6 +168,7 @@ impl Default for Display {
             entry_padding: 1,
             scroll_padding: 5,
             toggle_marker_jump: false,
+            confirm_default_yes: false,
             instant_preview: true,
             sort_date_format: SORT_DATE_FORMAT.to_string(),
             layout: LayoutConfig::default(),

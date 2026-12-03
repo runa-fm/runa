@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::app::{
     ListNav, TrashState,
-    actions::{ActionMode, InputMode},
+    actions::ConfirmAction,
     keymap::{Action, FileAction, NavAction},
     state::{AppState, KeypressResult},
 };
@@ -43,23 +43,20 @@ impl AppState {
         self.update_file_info_cache(workers);
     }
 
-    pub(super) fn confirm_trash(&mut self, workers: &Workers) {
-        let ActionMode::Input {
-            mode: InputMode::ConfirmTrash { empty, items, .. },
-            ..
-        } = self.actions.mode()
-        else {
-            return;
-        };
-
+    pub(super) fn confirm_trash(
+        &mut self,
+        workers: &Workers,
+        items: Arc<[trash::TrashItem]>,
+        empty: bool,
+    ) {
         if items.is_empty() {
             return;
         }
 
-        let op = if *empty {
-            TrashOperation::Empty(items.to_vec())
+        let op = if empty {
+            TrashOperation::Empty(items)
         } else {
-            TrashOperation::Purge(items.to_vec())
+            TrashOperation::Purge(items)
         };
 
         let Some(trash) = self.trash.as_mut() else {
@@ -92,14 +89,13 @@ impl AppState {
                 names.sort();
                 let count = items.len();
                 let label = if count == 1 { "item" } else { "items" };
-                self.enter_input_mode(
-                    InputMode::ConfirmTrash {
+                self.enter_confirm_mode(
+                    ConfirmAction::Trash {
                         empty: true,
                         items: Arc::from(items),
                         names: Arc::from(names),
                     },
-                    format!("Empty trash ({count} {label})? (y/N)"),
-                    None,
+                    format!("Empty trash ({count} {label})?"),
                 );
             }
             return KeypressResult::Consumed;
@@ -195,14 +191,13 @@ impl AppState {
                         let names = trash.target_names();
                         let count = items.len();
                         let label = if count == 1 { "item" } else { "items" };
-                        self.enter_input_mode(
-                            InputMode::ConfirmTrash {
+                        self.enter_confirm_mode(
+                            ConfirmAction::Trash {
                                 empty: false,
                                 items: Arc::from(items),
                                 names: Arc::from(names),
                             },
-                            format!("Permanently delete {count} {label}? (y/N)"),
-                            None,
+                            format!("Permanently delete {count} {label}?"),
                         );
                     }
                 }

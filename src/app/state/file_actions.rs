@@ -25,7 +25,7 @@ use crossterm::{
 
 use crate::app::{
     Clipboard,
-    actions::{ActionMode, InputMode},
+    actions::ConfirmAction,
     keymap::FileAction,
     state::{AppState, KeypressResult},
 };
@@ -226,15 +226,15 @@ impl AppState {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            let prompt_text = format!("Overwrite file '{}' ? [y/N]", name);
-            self.enter_input_mode(
-                InputMode::ConfirmOverwrite {
+
+            let prompt_text = format!("Overwrite file '{}' ?", name);
+            self.enter_confirm_mode(
+                ConfirmAction::Overwrite {
                     is_dir: false,
                     old: None,
                     new: Arc::new(target),
                 },
                 prompt_text,
-                None,
             );
             return;
         }
@@ -257,15 +257,15 @@ impl AppState {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            let prompt_text = format!("Overwrite directory '{}' ? [y/N]", name);
-            self.enter_input_mode(
-                InputMode::ConfirmOverwrite {
+
+            let prompt_text = format!("Overwrite directory '{}' ?", name);
+            self.enter_confirm_mode(
+                ConfirmAction::Overwrite {
                     is_dir: true,
                     old: None,
                     new: Arc::new(target),
                 },
                 prompt_text,
-                None,
             );
             return;
         }
@@ -304,15 +304,15 @@ impl AppState {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_string();
-                let prompt_text = format!("Overwrite '{}' ? [y/N]", name);
-                self.enter_input_mode(
-                    InputMode::ConfirmOverwrite {
+
+                let prompt_text = format!("Overwrite '{}' ?", name);
+                self.enter_confirm_mode(
+                    ConfirmAction::Overwrite {
                         is_dir: new_path.is_dir(),
                         old: Some(Arc::new(old_path)),
                         new: Arc::new(new_path),
                     },
                     prompt_text,
-                    None,
                 );
                 return;
             }
@@ -327,44 +327,6 @@ impl AppState {
     pub(super) fn apply_filter(&mut self, workers: &Workers) {
         self.actions.action_filter(&mut self.nav);
         self.request_preview(workers);
-    }
-
-    /// Confirms deletion of the selected items.
-    /// Calls actions::action_delete.
-    pub(super) fn confirm_delete(&mut self, workers: &Workers) {
-        let ActionMode::Input {
-            mode: InputMode::ConfirmDelete {
-                is_trash, targets, ..
-            },
-            ..
-        } = self.actions.mode()
-        else {
-            return;
-        };
-
-        let move_to_trash = *is_trash;
-        let targets = targets.to_vec();
-        let fileop_tx = workers.fileop_tx();
-
-        self.actions
-            .action_delete(&mut self.nav, fileop_tx, targets, move_to_trash);
-    }
-
-    pub(super) fn confirm_overwrite(&mut self, workers: &Workers) {
-        if let ActionMode::Input {
-            mode: InputMode::ConfirmOverwrite { is_dir, old, new },
-            ..
-        } = self.actions.mode()
-        {
-            let fileop_tx = workers.fileop_tx();
-            if let Some(old_arc) = old {
-                self.actions
-                    .action_rename_overwrite(old_arc.clone(), new.clone(), fileop_tx);
-            } else {
-                self.actions
-                    .action_create_overwrite(new.clone(), *is_dir, fileop_tx);
-            }
-        }
     }
 
     pub(crate) fn handle_user_command(

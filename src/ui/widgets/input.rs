@@ -10,7 +10,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{
     AppState,
-    actions::{ActionMode, InputMode},
+    actions::{ActionMode, ConfirmAction, InputMode},
 };
 use crate::config::dialog_layout::DialogSize;
 use crate::ui::widgets::{self, DialogLayout};
@@ -27,9 +27,9 @@ pub(crate) fn draw_input_dialog(frame: &mut Frame, app: &AppState, accent_style:
         let border_type = app.config().display().border_type();
 
         match mode {
-            InputMode::ConfirmDelete {
+            InputMode::Confirm(ConfirmAction::Delete {
                 is_trash, names, ..
-            } => {
+            }) => {
                 let heading = if *is_trash {
                     "Files to move to trash"
                 } else {
@@ -51,7 +51,7 @@ pub(crate) fn draw_input_dialog(frame: &mut Frame, app: &AppState, accent_style:
                 );
             }
 
-            InputMode::ConfirmTrash { empty, names, .. } => {
+            InputMode::Confirm(ConfirmAction::Trash { empty, names, .. }) => {
                 let title = if *empty {
                     "Empty Trash"
                 } else {
@@ -147,7 +147,7 @@ pub(crate) fn draw_input_dialog(frame: &mut Frame, app: &AppState, accent_style:
                 ));
             }
 
-            InputMode::ConfirmOverwrite { is_dir, old, new } => {
+            InputMode::Confirm(ConfirmAction::Overwrite { is_dir, old, new }) => {
                 let confirm_size = widget.confirm_size();
 
                 let target_name = new

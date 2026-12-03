@@ -52,13 +52,13 @@ pub(super) fn start(
             let result: Result<(), String> = match op {
                 FileOperation::Delete(paths, move_to_trash) => {
                     let mut op_result = Ok(());
-                    for p in paths {
+                    for p in paths.iter() {
                         let res = if move_to_trash {
-                            trash::delete(&p).map_err(|e| e.to_string())
+                            trash::delete(p).map_err(|e| e.to_string())
                         } else if p.is_dir() {
-                            fs::remove_dir_all(&p).map_err(|e| e.to_string())
+                            fs::remove_dir_all(p).map_err(|e| e.to_string())
                         } else {
-                            fs::remove_file(&p).map_err(|e| e.to_string())
+                            fs::remove_file(p).map_err(|e| e.to_string())
                         };
 
                         if let Err(e) = res {
@@ -300,7 +300,7 @@ fn collect_modified_dirs(op: &FileOperation) -> Vec<PathBuf> {
 
     match op {
         FileOperation::Delete(paths, _) => {
-            for p in paths {
+            for p in paths.iter() {
                 add_parent(&mut dirs, p);
             }
         }
@@ -540,7 +540,7 @@ fn handle_trash_op(op: TrashOperation, tab_id: Option<usize>, res_tx: &Sender<Wo
         }
         TrashOperation::Purge(items) => {
             let count = items.len();
-            match trash_os::purge_all(items) {
+            match trash_os::purge_all(&items) {
                 Ok(()) => {
                     let label = if count == 1 { "item" } else { "items" };
                     let _ = res_tx.send(WorkerResponse::Message(format!(
@@ -554,7 +554,7 @@ fn handle_trash_op(op: TrashOperation, tab_id: Option<usize>, res_tx: &Sender<Wo
             send_trash_list(res_tx, tab_id);
         }
         TrashOperation::Empty(items) => {
-            match trash_os::purge_all(items) {
+            match trash_os::purge_all(&items) {
                 Ok(()) => {
                     let _ = res_tx.send(WorkerResponse::Message("Trash emptied".to_string()));
                 }
@@ -630,7 +630,7 @@ mod trash_os {
         })
     }
 
-    pub(super) fn purge_all(items: Vec<trash::TrashItem>) -> Result<(), String> {
+    pub(super) fn purge_all(items: &[trash::TrashItem]) -> Result<(), String> {
         trash::os_limited::purge_all(items).map_err(|e| e.to_string())
     }
 }
@@ -651,7 +651,7 @@ mod trash_os {
         Err(UNSUPPORTED.to_string())
     }
 
-    pub(super) fn purge_all(_items: Vec<trash::TrashItem>) -> Result<(), String> {
+    pub(super) fn purge_all(_items: &[trash::TrashItem]) -> Result<(), String> {
         Err(UNSUPPORTED.to_string())
     }
 }
@@ -696,7 +696,7 @@ mod tests {
 
         workers
             .fileop_tx()
-            .send(FileOperation::Delete(vec![file_path.clone()], false))?;
+            .send(FileOperation::Delete(Arc::from([file_path.clone()]), false))?;
 
         let r = workers
             .response_rx()

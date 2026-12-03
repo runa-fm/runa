@@ -28,6 +28,25 @@ pub(crate) enum ActionMode {
     Input { mode: InputMode, prompt: String },
 }
 
+#[derive(Clone)]
+pub(crate) enum ConfirmAction {
+    Delete {
+        is_trash: bool,
+        targets: Arc<[PathBuf]>,
+        names: Arc<[String]>,
+    },
+    Trash {
+        empty: bool,
+        items: Arc<[trash::TrashItem]>,
+        names: Arc<[String]>,
+    },
+    Overwrite {
+        is_dir: bool,
+        old: Option<Arc<PathBuf>>,
+        new: Arc<PathBuf>,
+    },
+}
+
 /// Enumerates all the available input field modes
 ///
 /// Used to select the prompts, behavior and the style of the input dialog.
@@ -37,21 +56,7 @@ pub(crate) enum InputMode {
     NewFile,
     NewFolder,
     Filter,
-    ConfirmDelete {
-        is_trash: bool,
-        targets: Arc<[PathBuf]>,
-        names: Arc<[String]>,
-    },
-    ConfirmTrash {
-        empty: bool,
-        items: Arc<[trash::TrashItem]>,
-        names: Arc<[String]>,
-    },
-    ConfirmOverwrite {
-        is_dir: bool,
-        old: Option<Arc<PathBuf>>,
-        new: Arc<PathBuf>,
-    },
+    Confirm(ConfirmAction),
     Find,
     MoveFile,
     GoToPath,
@@ -149,7 +154,7 @@ impl ActionContext {
         &mut self,
         nav: &mut NavState,
         worker_tx: &Sender<FileOperation>,
-        targets: Vec<PathBuf>,
+        targets: Arc<[PathBuf]>,
         move_to_trash: bool,
     ) {
         if targets.is_empty() {

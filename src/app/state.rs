@@ -1000,6 +1000,7 @@ impl AppState {
 mod tests {
     use super::*;
     use crate::app::ListNav;
+    use crate::app::actions::ConfirmAction;
     use crate::app::overlay_stack::Overlay;
     use crate::core::FileEntry;
     use ratatui::layout::Alignment;
@@ -1264,11 +1265,11 @@ mod tests {
         match app.actions().mode() {
             ActionMode::Input {
                 mode:
-                    InputMode::ConfirmTrash {
+                    InputMode::Confirm(ConfirmAction::Trash {
                         empty,
                         items,
                         names,
-                    },
+                    }),
                 ..
             } => {
                 assert!(!empty);
@@ -1315,11 +1316,11 @@ mod tests {
         match app.actions().mode() {
             ActionMode::Input {
                 mode:
-                    InputMode::ConfirmDelete {
+                    InputMode::Confirm(ConfirmAction::Delete {
                         is_trash,
                         targets,
                         names,
-                    },
+                    }),
                 ..
             } => {
                 assert!(!is_trash);
