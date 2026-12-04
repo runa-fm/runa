@@ -14,14 +14,10 @@
 //! The module also includes [complete_dirs_with_fd] function to enable the move file function to have
 //! auto-completion of paths via fd.
 
-use std::borrow::Cow;
-use std::cmp::{Ordering, Reverse};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, Read};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,89 +26,204 @@ use fuzzy_matcher::skim::SkimMatcherV2;
 
 use crate::utils::{os, path};
 
-/// The size of the buffer reader used to read the output of fd
-/// This value is set to 32KB to balance memory usage and performance.
-/// Larger buffers may improve performance for large outputs,
-/// but will also increase memory consumption.
-const BUFREADER_SIZE: usize = 32768;
-
 /// Most bytes read from a preview command, so a tool can never fill up the memory.
 const PREVIEW_COMMAND_MAX_BYTES: u64 = 1024 * 1024;
+
+#[cfg(unix)]
+const ROOT_EXCLUDES: &[&str] = &["/proc", "/sys", "/dev", "/run"];
+
+const MAX_FALLBACK_QUERY_CHARS: usize = 64;
 
 /// A list of common directories and files to exclude from the search.
 /// This helps to speed up the search and avoid irrelevant results.
 #[rustfmt::skip]
 const EXCLUDES: &[&str] = &[
-    ".git", ".hg", ".svn", ".rustup", ".cargo", "target", "node_modules", "dist", ".local",
-    "venv", ".venv", "__pycache__", ".DS_Store", "build", "out", "bin", "obj", ".cache",
+    ".git", ".hg", ".svn", ".rustup", ".cargo", "target", "node_modules", "dist",
+    "venv", ".venv", "__pycache__", ".DS_Store", "obj", ".cache",
 ];
 
 /// A single result from the find function.
-/// It contains the path and the score of the fuzzy match.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) struct FindResult {
-    path: PathBuf,
-    score: i64,
-}
-
-impl Ord for FindResult {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.score.cmp(&self.score)
-    }
-}
-
-impl PartialOrd for FindResult {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
+    relative: String,
 }
 
 impl FindResult {
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
+    pub(crate) fn new(relative: String) -> Self {
+        Self { relative }
     }
 
-    pub(crate) fn relative(&self, base: &Path) -> Cow<'_, str> {
-        let rel = self.path.strip_prefix(base).unwrap_or(&self.path);
-        path::normalize_search_path(rel)
+    pub(crate) fn relative(&self) -> &str {
+        &self.relative
+    }
+
+    pub(crate) fn full_path(&self, base_dir: &Path) -> PathBuf {
+        base_dir.join(self.relative.trim_end_matches('/'))
     }
 }
 
-/// An internal struct to hold raw results from the fuzzy matching process.
-#[derive(Debug, Clone)]
-struct RawResult {
-    relative: String,
-    score: i64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MatchScore {
+    pub(crate) tier: u8,
+    pub(crate) score: i64,
+    pub(crate) depth: u16,
 }
 
-pub(crate) fn find(
-    base_dir: &Path,
-    query: &str,
-    out: &mut Vec<FindResult>,
-    cancel: Arc<AtomicBool>,
-    max_results: usize,
-    show_hidden: bool,
-) -> io::Result<()> {
-    out.clear();
+pub(crate) struct FindQuery {
+    raw: String,
+    lower_ascii: Option<Vec<u8>>,
+    has_sep: bool,
+    has_upper: bool,
+}
+
+impl FindQuery {
+    pub(crate) fn new(query: &str) -> Self {
+        let raw = path::normalize_separators(query).into_owned();
+        let lower_ascii = raw
+            .is_ascii()
+            .then(|| raw.bytes().map(|b| b.to_ascii_lowercase()).collect());
+
+        let has_sep = raw.contains('/');
+        let has_upper = raw.chars().any(char::is_uppercase);
+
+        Self {
+            raw,
+            lower_ascii,
+            has_sep,
+            has_upper,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.raw.is_empty()
+    }
+
+    pub(crate) fn can_narrow_from(&self, prev: &Self) -> bool {
+        !prev.raw.is_empty() && self.has_sep == prev.has_sep && self.raw.starts_with(&prev.raw)
+    }
+}
+
+#[inline]
+fn is_subseq_ascii_icase(haystack: &[u8], needle_lower: &[u8]) -> bool {
+    let Some(&first) = needle_lower.first() else {
+        return true;
+    };
+
+    let mut ni = 0;
+    let mut target = first;
+
+    for &b in haystack {
+        if b.to_ascii_lowercase() == target {
+            ni += 1;
+            let Some(&next) = needle_lower.get(ni) else {
+                return true;
+            };
+
+            target = next;
+        }
+    }
+
+    false
+}
+
+pub(crate) fn score_path(
+    matcher: &SkimMatcherV2,
+    rel_path: &str,
+    query: &FindQuery,
+) -> Option<MatchScore> {
     if query.is_empty() {
-        return Ok(());
+        return None;
     }
 
-    if max_results == 0 {
-        return Ok(());
+    let trimmed = rel_path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
     }
 
-    let max_res_str = max_results.to_string();
+    if let Some(needle) = query.lower_ascii.as_deref()
+        && !is_subseq_ascii_icase(trimmed.as_bytes(), needle)
+    {
+        return None;
+    }
 
+    let depth = trimmed
+        .bytes()
+        .filter(|&b| b == b'/')
+        .count()
+        .min(u16::MAX as usize) as u16;
+
+    if query.has_sep {
+        let score = matcher.fuzzy_match(trimmed, &query.raw)?;
+        return Some(MatchScore {
+            tier: 1,
+            score,
+            depth,
+        });
+    }
+
+    let file_name = trimmed.rsplit('/').next().unwrap_or(trimmed);
+    let exact = if query.has_upper {
+        file_name == query.raw
+    } else if query.lower_ascii.is_some() {
+        file_name.eq_ignore_ascii_case(&query.raw)
+    } else {
+        file_name.to_lowercase() == query.raw.to_lowercase()
+    };
+
+    if exact {
+        return Some(MatchScore {
+            tier: 3,
+            score: 0,
+            depth,
+        });
+    }
+
+    if let Some(score) = matcher.fuzzy_match(file_name, &query.raw) {
+        return Some(MatchScore {
+            tier: 2,
+            score,
+            depth,
+        });
+    }
+
+    let score = matcher.fuzzy_match(trimmed, &query.raw)?;
+    Some(MatchScore {
+        tier: 1,
+        score,
+        depth,
+    })
+}
+
+fn build_fd_subseq_pattern(query: &str) -> String {
+    let mut out = String::with_capacity(query.len().min(MAX_FALLBACK_QUERY_CHARS) * 3);
+    for (i, ch) in query.chars().take(MAX_FALLBACK_QUERY_CHARS).enumerate() {
+        if i > 0 {
+            out.push_str(".*");
+        }
+        if matches!(
+            ch,
+            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn build_fd_command(base_dir: &Path, show_hidden: bool) -> io::Result<Command> {
     let fd_bin = os::fd_binary()?;
 
     let mut cmd = Command::new(fd_bin);
-    cmd.arg(".")
-        .arg(base_dir)
+    cmd.current_dir(base_dir)
         .arg("--type")
         .arg("f")
         .arg("--type")
-        .arg("d");
+        .arg("d")
+        .arg("--strip-cwd-prefix")
+        .arg("--print0")
+        .arg("--color")
+        .arg("never");
 
     if show_hidden {
         cmd.arg("--hidden");
@@ -120,62 +231,40 @@ pub(crate) fn find(
     for excl in EXCLUDES {
         cmd.arg("--exclude").arg(excl);
     }
-    cmd.arg("--color")
-        .arg("never")
-        .arg("--max-results")
-        .arg(&max_res_str)
-        .stdout(Stdio::piped());
 
-    let mut proc = cmd
+    #[cfg(unix)]
+    if base_dir == Path::new("/") {
+        for excl in ROOT_EXCLUDES {
+            cmd.arg("--exclude").arg(excl);
+        }
+    }
+
+    Ok(cmd)
+}
+
+pub(crate) fn spawn_fd_query(
+    base_dir: &Path,
+    show_hidden: bool,
+    query: &FindQuery,
+) -> io::Result<Child> {
+    let mut cmd = build_fd_command(base_dir, show_hidden)?;
+    if query.has_sep {
+        cmd.arg("--full-path");
+    }
+    if query.has_upper {
+        cmd.arg("--case-sensitive");
+    } else {
+        cmd.arg("--ignore-case");
+    }
+
+    let pattern = build_fd_subseq_pattern(&query.raw);
+    cmd.arg("--")
+        .arg(&pattern)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| io::Error::other("fd/fd-find exectuion failed"))?;
-
-    let matcher = SkimMatcherV2::default();
-    let mut raw_results: Vec<RawResult> = Vec::with_capacity(max_results * 2);
-
-    let norm_query = path::normalize_separators(query);
-    let flat_query = path::flatten_separators(&norm_query);
-
-    if let Some(stdout) = proc.stdout.take() {
-        let mut reader = io::BufReader::with_capacity(BUFREADER_SIZE, stdout);
-        let mut line_buffer = String::with_capacity(256);
-
-        while reader.read_line(&mut line_buffer)? > 0 {
-            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                let _ = proc.kill();
-                let _ = proc.wait();
-                break;
-            }
-            let rel = line_buffer.trim();
-            let norm_rel = path::normalize_separators(rel);
-            let flat_rel = path::flatten_separators(&norm_rel);
-            if let Some(score) = matcher.fuzzy_match(&flat_rel, &flat_query) {
-                raw_results.push(RawResult {
-                    relative: norm_rel.into_owned(),
-                    score,
-                });
-            }
-            line_buffer.clear();
-        }
-        let _ = proc.wait();
-    }
-
-    if raw_results.len() > max_results {
-        raw_results.select_nth_unstable_by_key(max_results - 1, |raw| Reverse(raw.score));
-        raw_results.truncate(max_results);
-    }
-    raw_results.sort_unstable_by_key(|raw| Reverse(raw.score));
-
-    out.reserve(raw_results.len());
-    out.extend(raw_results.into_iter().map(|raw| {
-        let path = base_dir.join(&raw.relative);
-        FindResult {
-            path,
-            score: raw.score,
-        }
-    }));
-
-    Ok(())
+        .map_err(|_| io::Error::other("fd/fd-find execution failed"))
 }
 
 /// Use bat to preview a file at the given path, returning up to max_lines of output
@@ -335,8 +424,6 @@ mod tests {
 
     use std::fs;
     use std::io::Write;
-    use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
     use tempfile::tempdir;
 
     /// Checks if the `fd` command-line tool is available in the system.
@@ -369,38 +456,39 @@ mod tests {
     }
 
     #[test]
-    fn find_recursive_empty_query() -> Result<(), Box<dyn std::error::Error>> {
-        skip_if_no_fd!();
-        let dir = tempdir()?;
-        fs::File::create(dir.path().join("something.txt"))?;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let mut out = Vec::new();
-        find(dir.path(), "", &mut out, cancel, 10, false)?;
-        assert!(out.is_empty());
-        Ok(())
+    fn score_path_ranks_exact_and_filename_above_path_matches() {
+        let matcher = SkimMatcherV2::default();
+        let query = FindQuery::new("runa.toml");
+
+        let exact = score_path(&matcher, ".config/runa/runa.toml", &query).unwrap();
+        let fuzzy_name = score_path(&matcher, "assets/config/runa_full.toml", &query).unwrap();
+        let path_only = score_path(&matcher, "dev/runa.d/to_ml.txt", &query).unwrap();
+
+        assert_eq!(exact.tier, 3);
+        assert_eq!(fuzzy_name.tier, 2);
+        assert_eq!(path_only.tier, 1);
+        assert_eq!(exact.depth, 2);
     }
 
     #[test]
-    fn find_recursive_subdirectory() -> Result<(), Box<dyn std::error::Error>> {
-        skip_if_no_fd!();
-        let dir = tempdir()?;
-        let subdir = dir.path().join("nested");
-        std::fs::create_dir(&subdir)?;
-        std::fs::File::create(subdir.join("crabby.rs"))?;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let mut out = Vec::new();
-        find(dir.path(), "crabby", &mut out, cancel, 10, false)?;
-        let candidate = out
-            .iter()
-            .find(|r| r.path().file_name().unwrap() == "crabby.rs");
-        assert!(
-            candidate.is_some(),
-            "Expected 'crabby.rs' in find results. Got: {:?}",
-            out.iter()
-                .map(|r| r.path().display().to_string())
-                .collect::<Vec<_>>()
+    fn score_path_handles_path_queries_and_empty_query() {
+        let matcher = SkimMatcherV2::default();
+        let empty = FindQuery::new("");
+        assert!(score_path(&matcher, "src/main.rs", &empty).is_none());
+
+        let path_query = FindQuery::new("core/proc");
+        let matched = score_path(&matcher, "src/core/proc.rs", &path_query);
+        assert!(matched.is_some());
+        assert!(score_path(&matcher, "src/app/actions.rs", &path_query).is_none());
+    }
+
+    #[test]
+    fn build_fd_subseq_pattern_escapes_regex_meta() {
+        assert_eq!(
+            build_fd_subseq_pattern("runa.toml"),
+            r"r.*u.*n.*a.*\..*t.*o.*m.*l"
         );
-        Ok(())
+        assert_eq!(build_fd_subseq_pattern("a+b"), r"a.*\+.*b");
     }
 
     #[test]

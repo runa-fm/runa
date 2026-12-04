@@ -1,6 +1,6 @@
 //! Text utilities.
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct StrBuffer {
     data: String,
     offset: Vec<u32>,
@@ -42,5 +42,30 @@ impl StrBuffer {
             .map(|&v| v as usize)
             .unwrap_or(self.data.len());
         &self.data[start..end]
+    }
+
+    pub(crate) fn with_capacity(entries: usize, bytes: usize) -> Self {
+        Self {
+            data: String::with_capacity(bytes),
+            offset: Vec::with_capacity(entries),
+        }
+    }
+
+    pub(crate) fn push(&mut self, s: &str) -> bool {
+        let Ok(off) = u32::try_from(self.data.len()) else {
+            return false;
+        };
+
+        if self.data.len().saturating_add(s.len()) > u32::MAX as usize {
+            return false;
+        }
+
+        self.offset.push(off);
+        self.data.push_str(s);
+        true
+    }
+
+    pub(crate) const fn bytes_len(&self) -> usize {
+        self.data.len()
     }
 }

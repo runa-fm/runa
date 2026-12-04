@@ -254,7 +254,6 @@ pub(crate) fn draw_input_dialog(frame: &mut Frame, app: &AppState, accent_style:
 pub(crate) fn draw_find_dialog(frame: &mut Frame, app: &AppState, accent_style: Style) {
     let actions = app.actions();
     let widget = app.config().theme().widget();
-    let base_dir = app.nav().current_dir();
     let area = frame.area();
 
     let position = widgets::dialog_position_unified(widget.position(), app);
@@ -269,26 +268,28 @@ pub(crate) fn draw_find_dialog(frame: &mut Frame, app: &AppState, accent_style: 
     let input_text = actions.input_buffer();
     let cursor_pos = actions.input_cursor_pos();
     let results = actions.find().results();
+    let total_matches = actions.find().total_matches();
+    let scanning = actions.find().scanning();
     let selected = actions.find().selected();
     let area = frame.area();
     let dialog_rect = widgets::dialog_area(area, size, position);
 
-    let total = results.len();
-    let selected = selected.min(total.saturating_sub(1));
+    let shown = results.len();
+    let selected = selected.min(shown.saturating_sub(1));
     let mut scroll = 0;
 
-    if selected < scroll {
-        scroll = selected;
-    } else if selected >= scroll + max_visible {
+    if selected >= scroll + max_visible {
         scroll = selected + 1 - max_visible;
     }
 
     let mut display_lines = Vec::with_capacity(max_visible + 2);
 
+    let suffix = if scanning { " ..." } else { "" };
     let indicator = format!(
-        "[{} / {}]",
-        if total == 0 { 0 } else { selected + 1 },
-        total
+        "[{} / {}{}]",
+        if shown == 0 { 0 } else { selected + 1 },
+        total_matches,
+        suffix,
     );
     let field_width = dialog_rect.width.saturating_sub(2) as usize;
     let indicator_width = indicator.width() + 2;
@@ -318,8 +319,13 @@ pub(crate) fn draw_find_dialog(frame: &mut Frame, app: &AppState, accent_style: 
     display_lines.push(Line::from(horizontal_line));
 
     if results.is_empty() {
+        let empty_label = if scanning {
+            " Scanning..."
+        } else {
+            " No matches"
+        };
         display_lines.push(Line::from(Span::styled(
-            " No matches",
+            empty_label,
             Style::default().fg(Color::DarkGray),
         )));
         for _ in 1..max_visible {
@@ -335,7 +341,7 @@ pub(crate) fn draw_find_dialog(frame: &mut Frame, app: &AppState, accent_style: 
             };
             display_lines.push(Line::from(vec![
                 Span::styled(marker, marker_style),
-                Span::raw(r.relative(base_dir)),
+                Span::raw(r.relative()),
             ]));
         }
         let lines_drawn = results

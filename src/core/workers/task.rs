@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use crate::core::FileEntry;
 use crate::core::listing::{DirListOptions, SortConfig};
@@ -57,22 +56,26 @@ pub(crate) struct PreviewTask {
     pub(crate) tab_id: Option<usize>,
 }
 
-pub(crate) struct FindTask {
-    pub(crate) base_dir: PathBuf,
-    pub(crate) query: String,
-    pub(crate) max_results: usize,
-    pub(crate) cancel: Arc<AtomicBool>,
-    pub(crate) show_hidden: bool,
-    pub(crate) request_id: u64,
-    pub(crate) tab_id: Option<usize>,
-}
-
 pub(crate) struct MetadataTask {
     pub(crate) path: PathBuf,
     pub(crate) date_format: String,
     pub(crate) needs: MetadataNeeds,
     pub(crate) request_id: u64,
     pub(crate) tab_id: Option<usize>,
+}
+
+pub(crate) enum FindCommand {
+    Open {
+        base_dir: PathBuf,
+        max_results: usize,
+        show_hidden: bool,
+        tab_id: Option<usize>,
+    },
+    Query {
+        query: String,
+        request_id: u64,
+    },
+    Close,
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -208,7 +208,7 @@ impl AppState {
             return;
         };
 
-        let path = r.path();
+        let path = r.full_path(self.nav.current_dir());
 
         let (target_dir, focus) = if path.is_dir() {
             (path.to_path_buf(), None)
@@ -226,7 +226,7 @@ impl AppState {
             return;
         }
         self.navigate_to(target_dir, focus, workers);
-        self.exit_input_mode();
+        self.exit_input_mode(workers);
     }
 
     pub(super) fn handle_go_to_home(&mut self, workers: &Workers) {

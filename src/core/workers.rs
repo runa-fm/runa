@@ -53,8 +53,7 @@ pub(crate) struct Workers {
 
     metadata_tx: Sender<MetadataTask>,
 
-    find_tx: Sender<FindTask>,
-    find_queue: Receiver<FindTask>,
+    find_tx: Sender<FindCommand>,
 
     fileop_tx: Sender<FileOperation>,
 
@@ -104,7 +103,7 @@ impl Workers {
 
         let (sort_tx, sort_rx) = bounded::<SortDirTask>(1);
         let (metadata_tx, metadata_rx) = bounded::<MetadataTask>(1);
-        let (find_tx, find_rx) = bounded::<FindTask>(1);
+        let (find_tx, find_rx) = unbounded::<FindCommand>();
 
         let (fileop_tx, fileop_rx) = unbounded::<FileOperation>();
         let (runner_tx, runner_rx) = unbounded::<RunnerCommand>();
@@ -115,7 +114,6 @@ impl Workers {
         let nav_queue = nav_rx.clone();
         let parent_queue = parent_rx.clone();
         let sort_queue = sort_rx.clone();
-        let find_queue = find_rx.clone();
 
         loader::start(nav_rx, res_tx.clone(), Arc::clone(&cache));
         loader::start(parent_rx, res_tx.clone(), Arc::clone(&cache));
@@ -140,7 +138,6 @@ impl Workers {
             preview_file_tx,
             metadata_tx,
             find_tx,
-            find_queue,
             fileop_tx,
             runner_tx,
             watch_cmd_tx,
@@ -182,8 +179,8 @@ impl Workers {
         send_newest(&self.sort_tx, &self.sort_queue, task);
     }
 
-    pub(crate) fn send_find(&self, task: FindTask) {
-        send_newest(&self.find_tx, &self.find_queue, task);
+    pub(crate) fn send_find(&self, cmd: FindCommand) {
+        let _ = self.find_tx.send(cmd);
     }
 
     pub(crate) fn run_command(&self, task: CommandTask) -> bool {
@@ -228,6 +225,8 @@ pub(crate) enum WorkerResponse {
     FindResults {
         base_dir: PathBuf,
         results: Vec<FindResult>,
+        total_matches: usize,
+        scanning: bool,
         request_id: u64,
         tab_id: Option<usize>,
     },

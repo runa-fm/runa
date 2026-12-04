@@ -67,25 +67,6 @@ pub(crate) fn shorten_home_path<P: AsRef<Path>>(path: P) -> String {
     path.display().to_string()
 }
 
-/// Normalize a relative path to use forward slashes for consistency across platforms.
-pub(crate) fn normalize_search_path(path: &Path) -> Cow<'_, str> {
-    let rel = path.to_string_lossy();
-
-    #[cfg(windows)]
-    {
-        if rel.contains('\\') {
-            Cow::Owned(rel.replace('\\', "/"))
-        } else {
-            rel
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        rel
-    }
-}
-
 /// Normalize separators in a given string to use forward slashes.
 pub(crate) fn normalize_separators<'a>(separator: &'a str) -> Cow<'a, str> {
     if separator.contains('\\') {
@@ -93,22 +74,6 @@ pub(crate) fn normalize_separators<'a>(separator: &'a str) -> Cow<'a, str> {
     } else {
         Cow::Borrowed(separator)
     }
-}
-
-/// Flatten separators by removing all '/' and '\' characters from the string.
-/// This is used to create a simplified version of the path for fuzzy matching.
-///
-/// # Examples
-/// let flat = flatten_separators("src/core/proc.rs");
-/// flat = "srccoreprocrs";
-pub(crate) fn flatten_separators(separator: &str) -> String {
-    let mut buf = String::with_capacity(separator.len());
-    for char in separator.chars() {
-        if char != '/' && char != '\\' {
-            buf.push(char);
-        }
-    }
-    buf
 }
 
 /// Expands the home path (~ to `home/<user>/`) and returns the string of the path.

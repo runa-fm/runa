@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use crossterm::event::KeyEvent;
@@ -33,8 +33,8 @@ use crate::core::{
     metadata::{FileMetadataCache, MetadataNeeds},
     preview::PreviewMode,
     workers::{
-        DirRequest, FindTask, LoadDirTask, MetadataTask, PreviewTask, SortDirTask, WorkerResponse,
-        Workers,
+        DirRequest, FindCommand, LoadDirTask, MetadataTask, PreviewTask, SortDirTask,
+        WorkerResponse, Workers,
     },
 };
 use crate::utils::{
@@ -351,9 +351,8 @@ impl AppState {
         {
             if query.is_empty() {
                 self.actions.find_mut().clear_results();
-            } else {
-                self.request_find(workers, query);
             }
+            self.request_find(workers, query);
             changed = true;
         }
 
@@ -500,13 +499,20 @@ impl AppState {
             WorkerResponse::FindResults {
                 base_dir,
                 results,
+                total_matches,
+                scanning,
                 request_id,
                 tab_id: _tab_id,
             } => {
                 if base_dir == self.nav.current_dir()
                     && request_id == self.actions.find().request_id()
                 {
-                    self.actions.find_mut().set_results(results);
+                    self.actions.find_mut().set_results(
+                        results,
+                        total_matches,
+                        scanning,
+                        request_id,
+                    );
                 }
             }
 
@@ -784,27 +790,28 @@ impl AppState {
         }
     }
 
-    /// Requests a recursive find operation for the current navigation directory
-    fn request_find(&mut self, workers: &Workers, query: String) {
-        self.actions.find_mut().cancel_current();
+    /// Opens a find session for the current nav directory without starting a scan.
+    pub(super) fn open_find(&mut self, workers: &Workers) {
+        self.actions.find_mut().set_scanning(false);
 
-        let request_id = self.actions.find_mut().prepare_new_request();
-        let cancel_token = Arc::new(AtomicBool::new(false));
-
-        let show_hidden = self.config.general().show_hidden();
-
-        self.actions
-            .set_cancel_find_token(Arc::clone(&cancel_token));
-
-        workers.send_find(FindTask {
+        workers.send_find(FindCommand::Open {
             base_dir: self.nav.current_dir().to_path_buf(),
-            query,
             max_results: self.config().general().max_find_results(),
-            request_id,
-            show_hidden,
-            cancel: cancel_token,
+            show_hidden: self.config.general().show_hidden(),
             tab_id: self.tab_id(),
         });
+    }
+
+    /// Sends a query against the active find session
+    fn request_find(&mut self, workers: &Workers, query: String) {
+        let request_id = self.actions.find_mut().prepare_new_request();
+        self.actions.find_mut().set_scanning(!query.is_empty());
+        workers.send_find(FindCommand::Query { query, request_id });
+    }
+
+    /// Closes the active find session and frees scan buffer.
+    pub(super) fn close_find(&mut self, workers: &Workers) {
+        workers.send_find(FindCommand::Close);
     }
 
     /// Requests a preview load for the currently selected entry in the navigation pane

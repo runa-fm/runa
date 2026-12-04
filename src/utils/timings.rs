@@ -21,6 +21,7 @@ pub(crate) mod delay {
     use std::time::Duration;
 
     pub(crate) const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(35);
+    pub(crate) const FIND_DEBOUNCE: Duration = Duration::from_millis(50);
     pub(crate) const FS_WATCH_DEBOUNCE: Duration = Duration::from_millis(150);
     pub(crate) const WORKER_INDICATOR: Duration = Duration::from_millis(200);
     pub(crate) const PREVIEW_COMMAND_TIMEOUT: Duration = Duration::from_secs(2);

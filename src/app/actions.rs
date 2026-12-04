@@ -9,7 +9,6 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
@@ -114,10 +113,6 @@ impl ActionContext {
 
     pub(crate) fn find_debounce(&mut self, delay: Duration) {
         self.find.set_debounce(delay);
-    }
-
-    pub(crate) fn set_cancel_find_token(&mut self, token: Arc<AtomicBool>) {
-        self.find.set_cancel(token);
     }
 
     pub(crate) fn set_input_buffer(&mut self, new_buf: String) {
@@ -392,38 +387,53 @@ impl Default for ActionContext {
 #[derive(Default)]
 pub(crate) struct FindState {
     cache: Vec<FindResult>,
+    total_matches: usize,
+    scanning: bool,
     request_id: u64,
+    last_result_request_id: u64,
     debounce: Option<Instant>,
     last_query: String,
     selected: usize,
-    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl FindState {
     crate::getters! {
         request_id: u64,
         selected: usize,
+        total_matches: usize,
+        scanning: bool,
         results => cache: &[FindResult],
     }
 
-    /// Cancels the current ongoing find operation, if any.
-    ///
-    /// Sets the cancellation token to true.
-    pub(crate) fn cancel_current(&mut self) {
-        if let Some(token) = self.cancel.take() {
-            token.store(true, Ordering::Relaxed);
-        }
+    pub(crate) fn set_scanning(&mut self, scanning: bool) {
+        self.scanning = scanning;
     }
 
-    /// Sets the cached find results and resets the selected index.
-    pub(crate) fn set_results(&mut self, results: Vec<FindResult>) {
+    /// Sets the cached find results and updates selection.
+    pub(crate) fn set_results(
+        &mut self,
+        results: Vec<FindResult>,
+        total_matches: usize,
+        scanning: bool,
+        request_id: u64,
+    ) {
         self.cache = results;
-        self.selected = 0;
+        self.total_matches = total_matches;
+        self.scanning = scanning;
+
+        if request_id != self.last_result_request_id {
+            self.selected = 0;
+            self.last_result_request_id = request_id;
+        } else {
+            self.selected = self.selected.min(self.cache.len().saturating_sub(1));
+        }
     }
 
     /// Clears the cached find results.
     pub(crate) fn clear_results(&mut self) {
         self.cache.clear();
+        self.total_matches = 0;
+        self.selected = 0;
     }
 
     /// Prepares a new unique request ID for a find operation.
@@ -433,7 +443,7 @@ impl FindState {
         self.request_id
     }
 
-    /// Takes the current query if the debounce period has elapsed and its different from the last query.
+    /// Takes the current query if the debounce period has elapsed and it differs from the last query.
     pub(crate) fn take_query(&mut self, current_query: &str) -> Option<String> {
         let until = self.debounce?;
         if Instant::now() < until {
@@ -442,7 +452,6 @@ impl FindState {
 
         self.debounce = None;
         if current_query == self.last_query {
-            self.last_query.clear();
             return None;
         }
 
@@ -453,8 +462,10 @@ impl FindState {
 
     /// Resets the find state, clearing cache, debounce, and last query.
     fn reset(&mut self) {
-        self.cancel_current();
         self.cache.clear();
+        self.total_matches = 0;
+        self.scanning = false;
+        self.selected = 0;
         self.debounce = None;
         self.last_query.clear();
     }
@@ -471,13 +482,6 @@ impl FindState {
         if self.selected > 0 {
             self.selected -= 1;
         }
-    }
-
-    /// Sets the cancellation token for the current find operation.
-    ///
-    /// Sets the internal cancel token.
-    fn set_cancel(&mut self, token: Arc<AtomicBool>) {
-        self.cancel = Some(token);
     }
 
     /// Sets the debounce timer for the find operation.

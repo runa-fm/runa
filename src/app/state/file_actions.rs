@@ -71,7 +71,7 @@ impl AppState {
             FileAction::CreateDirectory => self.prompt_create_folder(),
             FileAction::Filter => self.prompt_filter(),
             FileAction::ShowInfo => self.toggle_file_info(workers),
-            FileAction::Find => self.prompt_find(),
+            FileAction::Find => self.prompt_find(workers),
             FileAction::MoveFile => self.prompt_move(),
             FileAction::ClearClipboard => {
                 clipboard.clear();
@@ -208,7 +208,7 @@ impl AppState {
         self.actions
             .actions_move(&mut self.nav, absolute_dest, fileop_tx);
 
-        self.exit_input_mode();
+        self.exit_input_mode(workers);
         self.push_overlay_message(move_msg, timings::message::DEFAULT);
     }
 

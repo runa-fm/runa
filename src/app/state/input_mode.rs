@@ -13,7 +13,6 @@
 use std::mem;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use crossterm::event::{KeyCode::*, KeyEvent};
 
@@ -83,13 +82,13 @@ impl AppState {
                     ActionMode::Input { mode: cur, .. }
                         if mem::discriminant(cur) == mem::discriminant(mode)
                 ) {
-                    self.exit_input_mode();
+                    self.exit_input_mode(workers);
                 }
                 KeypressResult::Consumed
             }
 
             Esc => {
-                self.exit_input_mode();
+                self.exit_input_mode(workers);
                 KeypressResult::Consumed
             }
 
@@ -137,7 +136,7 @@ impl AppState {
                     self.apply_filter(workers);
                 }
                 if matches!(mode, InputMode::Find) {
-                    self.actions.find_debounce(Duration::from_millis(90));
+                    self.actions.find_debounce(timings::delay::FIND_DEBOUNCE);
                 }
                 KeypressResult::Consumed
             }
@@ -161,7 +160,7 @@ impl AppState {
                         self.confirm_action(action, workers);
                     }
 
-                    self.exit_input_mode();
+                    self.exit_input_mode(workers);
                     KeypressResult::Consumed
                 }
                 InputMode::Filter => {
@@ -180,7 +179,7 @@ impl AppState {
                 }
                 InputMode::Find => {
                     self.actions.action_insert_at_cursor(c);
-                    self.actions.find_debounce(Duration::from_millis(120));
+                    self.actions.find_debounce(timings::delay::FIND_DEBOUNCE);
                     KeypressResult::Consumed
                 }
             },
@@ -311,8 +310,17 @@ impl AppState {
     }
 
     /// Exits the current input mode.
-    /// Simple wrapper around actions::exit_mode.
-    pub(super) fn exit_input_mode(&mut self) {
+    /// Closes any find session.
+    pub(super) fn exit_input_mode(&mut self, workers: &Workers) {
+        if matches!(
+            self.actions.mode(),
+            ActionMode::Input {
+                mode: InputMode::Find,
+                ..
+            }
+        ) {
+            self.close_find(workers);
+        }
         self.actions.exit_mode();
     }
 
@@ -427,7 +435,7 @@ impl AppState {
     /// Prompts the user to enter a fuzzy find query.
     /// Requires the `fd` tool to be installed.
     /// If `fd` is not found, displays a temporary overlay message.
-    pub(super) fn prompt_find(&mut self) {
+    pub(super) fn prompt_find(&mut self, workers: &Workers) {
         if os::fd_binary().is_err() {
             self.push_overlay_message(
                 "Fuzzy Find requires the `fd` tool.",
@@ -436,6 +444,7 @@ impl AppState {
             return;
         }
         self.enter_input_mode(InputMode::Find, "".to_string(), None);
+        self.open_find(workers);
     }
 
     pub(super) fn prompt_move(&mut self) {
