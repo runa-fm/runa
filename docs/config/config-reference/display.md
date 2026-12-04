@@ -116,6 +116,17 @@ Toggle if the marker selection should jump to the first entry whenever selection
 
 Toggle previews to instantly render on every selection change. False results in pending preview when holding down a navigation key.
 
+### `confirm_default_yes`
+
+- **Type**: `boolean`
+- **Default**: `false`
+
+Toggles the default confirmation prompt when pressing `Enter`.
+
+When `false`, prompts default to `[y/N]` and `Enter` declines.
+
+When `true`, prompts default to `[Y/n]` and `Enter` accepts.
+
 ### `sort_date_format`
 
 - **Type**: `string`

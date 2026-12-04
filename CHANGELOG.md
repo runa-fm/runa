@@ -4,8 +4,12 @@ All the changes made to runa are documented here.
 
 ## [0.16.2] - UNRELEASED
 
+### Added
+- **Confirmations**: Added `confirm_default_yes` under `[display]` (default `false`) to switch confirmation prompts back to `[Y/n]` so `Enter` confirms it.
+
 ### Changed
-- **Confirmations**: Default confirmation behaviour for deletion, overwrite and trash confirmations are now set to `N/y`.
+- **Confirmations**: Default confirmation behaviour for deletion, overwrite and trash confirmations are now set to `[N/y]`.
+
 
 ---
 

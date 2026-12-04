@@ -95,6 +95,11 @@ toggle_marker_jump = false
 # False results in pending preview when holding down a navigation key.
 instant_preview = true
 
+# Toggle the confirmation prompts default behaviour when pressing `Enter`.
+# True makes `Enter` always accept the confirmation.
+# False (default) makes `Enter` always decline the confirmation.
+confirm_default_yes = false
+
 # Configuration of the sorting date format when sorting by a date (Modified, Created, Accessed).
 # Uses the standard strftime-style format codes.
 # Common specifiers:
