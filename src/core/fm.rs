@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const DEFAULT_DIR_CAPACITY: usize = 256;
+const DEFAULT_DIR_CAPACITY_HINT: usize = 256;
 
 /// Represents a single entry in a directory listing
 #[derive(Debug, Clone, PartialEq)]
@@ -172,7 +172,7 @@ impl FileEntry {
 /// # Returns
 /// A Result containing a vector of FileEntry structs or an std::io::Error
 pub(crate) fn browse_dir(path: &Path) -> io::Result<Vec<FileEntry>> {
-    let mut entries = Vec::with_capacity(DEFAULT_DIR_CAPACITY);
+    let mut entries = Vec::with_capacity(DEFAULT_DIR_CAPACITY_HINT);
 
     for entry in fs::read_dir(path)? {
         let entry = match entry {
