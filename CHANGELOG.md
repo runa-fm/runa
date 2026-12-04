@@ -7,8 +7,11 @@ All the changes made to runa are documented here.
 ### Added
 - **Confirmations**: Added `confirm_default_yes` under `[display]` (default `false`) to switch confirmation prompts back to `[Y/n]` so `Enter` confirms it.
 
+### Fixed
+- **Tools**: `fd/fdfind` and `bat/batcat` are now correctly detected on Debian/Ubuntu based distros.
+
 ### Changed
-- **Find**: Reworked fuzzy finding into a streaming, query-driven `fd` session. Find is now much faster, takes less memory and is overall a lot more reliable in finding good resuls.
+- **Find**: Reworked fuzzy finding into a streaming, query-driven `fd` session. Find is now much faster, takes less memory and is overall a lot more reliable in finding good results.
 - **Confirmations**: Default confirmation behaviour for deletion, overwrite and trash confirmations are now set to `[N/y]`.
 
 

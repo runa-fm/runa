@@ -1,10 +1,8 @@
 //! The runa processes module.
 //!
-//! The [find] function uses the fd command-line tool to perform a file search
+//! The [spawn_fd_query] function uses the fd command-line tool to perform a file search
 //! in the specified base directory. It then applies fuzzy matching using the
 //! fuzzy_matcher crate to filter and score the results based on the provided query.
-//! The results are returned as a vector of [FindResult] structs, sorted by their
-//! fuzzy match scores.
 //!
 //! The module also includes a [preview_bat] function that uses the bat command-line tool
 //! to preview the contents of a file, returning a specified number of lines from the file.
@@ -206,6 +204,7 @@ fn build_fd_subseq_pattern(query: &str) -> String {
         ) {
             out.push('\\');
         }
+
         out.push(ch);
     }
     out
@@ -264,7 +263,7 @@ pub(crate) fn spawn_fd_query(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| io::Error::other("fd/fd-find execution failed"))
+        .map_err(|_| io::Error::other("fd/fdfind execution failed"))
 }
 
 /// Use bat to preview a file at the given path, returning up to max_lines of output
@@ -430,11 +429,11 @@ mod tests {
     /// Returns true if `fd` is found, otherwise false.
     /// Uses runa's PATH resolver to check for the presence of `fd`.
     fn fd_available() -> bool {
-        which::which("fd").is_ok() || which::which("fd-find").is_ok()
+        os::fd_binary().is_ok()
     }
 
     fn bat_available() -> bool {
-        which::which("bat").is_ok()
+        os::bat_binary().is_ok()
     }
 
     /// Macro to skip tests if `fd` is not available.

@@ -25,12 +25,12 @@ pub(crate) fn get_home() -> Option<&'static PathBuf> {
 
 #[inline]
 pub(crate) fn fd_binary() -> io::Result<&'static str> {
-    cached_binary(&FD_BIN, &["fd", "fd-find"], "fd/fd-find not found")
+    cached_binary(&FD_BIN, &["fd", "fdfind", "fd-find"], "fd/fdfind not found")
 }
 
 #[inline]
 pub(crate) fn bat_binary() -> io::Result<&'static str> {
-    cached_binary(&BAT_BIN, &["bat"], "bat not found")
+    cached_binary(&BAT_BIN, &["bat", "batcat"], "bat not found")
 }
 
 pub(crate) fn default_config_path() -> PathBuf {
