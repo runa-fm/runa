@@ -2,6 +2,17 @@
 
 All the changes made to runa are documented here.
 
+## [0.16.3] - UNRELEASED
+
+### Internal
+- **Dependencies**:
+    - Updated `jiff` to `1.1.0`
+    - Ran `cargo update`
+    - Updated `codeql-action` github action to `4.39.5`
+
+---
+
+
 ## [0.16.2] - 2026-12-04
 
 #### Confirmation prompt default change and find tool rework
