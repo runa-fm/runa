@@ -161,46 +161,6 @@ After installation, start runa with: `rn`
   * If `bat` is detected and installed, you can switch method in the runa.toml to `method = "bat"`.
   * Without it, `runa` uses the `internal` preview method, which is a plain preview method useful for extra speed without syntax highlighting.
 
-## Configuration
-
-By default, runa checks for configuration in these locations, in order:
-
-1. If the environment variable `RUNA_CONFIG` is set, its value is used as the config path.
-2. If `XDG_CONFIG_HOME` is set, runa looks for:  
-    ```sh
-    $XDG_CONFIG_HOME/runa/runa.toml
-    ```
-
-3. Otherwise, the fallback is:  
-    ```sh
-    $HOME/.config/runa/runa.toml
-    ```
-
-    (On Windows, this means inside the user's config folder.)
-
-#### Overriding the config path
-
-You can explicitly set a custom config location by setting the environment variable `RUNA_CONFIG`.
-
-**Example:**  
-```sh
-export RUNA_CONFIG=/path/to/your/runa.toml
-```
-
-You can generate a default config using the --init or --init-full flag:
-
-```bash
-rn --init
-
-# For the whole configuration options runa.toml
-rn --init-full
-
-# For help with all the configuration options.
-rn --config-help
-```
-
-This will generate a config in the default config path.
-
 ## Roadmap
 
 ### Planned Features
