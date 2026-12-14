@@ -75,7 +75,7 @@ uzers = { version = "0.12.2", default-features = false }
 
 [dev-dependencies]
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
-rand = "0.10.4"
+rand = "0.10.5"
 stats_alloc = "0.1.10"
 tempfile = "3.27.0"
 

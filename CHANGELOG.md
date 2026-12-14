@@ -8,8 +8,10 @@ All the changes made to runa are documented here.
 - **Dependencies**:
     - Updated `jiff` to `1.1.1`
     - Updated `which` to `8.0.7`
+    - Updated dev dependency `rand` to `0.10.5`
     - Ran `cargo update`
     - Updated `codeql-action` github action to `4.39.5`
+
 
 ---
 
