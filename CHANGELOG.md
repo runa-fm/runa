@@ -6,7 +6,8 @@ All the changes made to runa are documented here.
 
 ### Internal
 - **Dependencies**:
-    - Updated `jiff` to `1.1.0`
+    - Updated `jiff` to `1.1.1`
+    - Updated `which` to `8.0.7`
     - Ran `cargo update`
     - Updated `codeql-action` github action to `4.39.5`
 
