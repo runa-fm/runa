@@ -6,17 +6,26 @@ All the changes made to runa are documented here.
 
 ### Fixed
 - **Directory cache**: Directory listings are now correctly removed from `DirCache`.
+- **Navigation**: Saved positions/filters are now correctly evicted after hitting their capacity.
 - **Previews**:
     - `bat` preview no longer loads entire files with very long lines into memory.
     - `bat` is now correctly stopped and cleaned up of any leftover processes.
 - **Commands**:
-    - Fixed an issue where a stuck background command process could not closed resulting in the thread wating for `runa` to close.
+    - Fixed an issue where a stuck background command process could not be closed, leaving the thread waiting.
     - Preview commands now start their own process group which is then stopped when the preview is done.
+
+### Changed
+- **Keybinds**: Removed `alternate_delete` keybind. `move_to_trash` toggle still exists.
+    - _Note: Unknown/removed keybinds under `[keys]` are now ignored instead of failing to load the config_
+- **Timings**:
+    - Lowered preview debounce and request throttle to `15ms` for faster preview updates.
+    - Lowered file info throttle to `30ms` so status bar metadata keeps up with fast navigation.
 
 ### Internal
 - **Dependencies**:
     - Updated `jiff` to `1.1.1`
     - Updated `which` to `8.0.7`
+    - Updated `trash` to `5.4.2`
     - Updated dev dependency `rand` to `0.10.5`
     - Ran `cargo update`
     - Updated `codeql-action` github action to `4.39.5`

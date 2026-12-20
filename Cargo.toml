@@ -53,20 +53,20 @@ which = "8.0.7"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 crossterm = { version = "0.29.0", default-features = false, features = ["events", "windows"] }
-trash = { version = "5.4.0", default-features = false, features = ["coinit_apartmentthreaded"] }
+trash = { version = "5.4.2", default-features = false, features = ["coinit_apartmentthreaded"] }
 
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 crossterm = { version = "0.29.0", default-features = false, features = ["events"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 notify = { version = "9.0.0", default-features = true }
-trash = { version = "5.4.0", default-features = false }
+trash = { version = "5.4.2", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 notify = { version = "9.0.0", default-features = false }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-trash = { version = "5.4.0", default-features = false, features = ["freedesktop", "jiff"] }
+trash = { version = "5.4.2", default-features = false, features = ["freedesktop", "jiff"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["process", "std"] }
