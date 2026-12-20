@@ -27,6 +27,15 @@ use crate::utils::{os, path};
 /// Most bytes read from a preview command, so a tool can never fill up the memory.
 const PREVIEW_COMMAND_MAX_BYTES: u64 = 1024 * 1024;
 
+/// Most bytes kept of a single preview line.
+const PREVIEW_LINE_MAX_BYTES: usize = 4 * 1024;
+
+/// Resets the styling.
+const ANSI_RESET: &str = "\x1b[0m";
+
+#[cfg(windows)]
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 #[cfg(unix)]
 const ROOT_EXCLUDES: &[&str] = &["/proc", "/sys", "/dev", "/run"];
 
@@ -285,27 +294,24 @@ pub(crate) fn preview_bat(
     let start = scroll + 1;
     let end = scroll + max_lines;
 
-    let mut args = Vec::with_capacity(bat_args.len() + 1);
-    args.extend_from_slice(bat_args);
-    args.push(format!("--line-range={}:{}", start, end).into());
-    let mut cmd = Command::new(bat_bin)
-        .args(args)
+    let mut cmd = Command::new(bat_bin);
+    cmd.args(bat_args)
+        .arg(format!("--line-range={start}:{end}"))
         .arg(path)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
 
-    let mut output = String::new();
-    if let Some(mut stdout) = cmd.stdout.take() {
-        stdout.read_to_string(&mut output)?;
-    }
+    own_process_group(&mut cmd);
 
-    let _ = cmd.wait();
+    let mut proc = cmd.spawn()?;
+    let lines = proc
+        .stdout
+        .take()
+        .map(|stdout| read_preview_lines(stdout, max_lines))
+        .unwrap_or_default();
 
-    let mut lines = Vec::with_capacity(max_lines);
-    for line in output.lines().take(max_lines) {
-        lines.push(line.to_owned());
-    }
+    kill_process_tree(&mut proc);
 
     if lines.is_empty() {
         return Err(io::Error::other("bat produced no output"));
@@ -334,11 +340,11 @@ pub(crate) fn preview_command(
     if let Some(dir) = dir {
         cmd.current_dir(dir);
     }
+    own_process_group(&mut cmd);
 
     let mut proc = cmd.spawn()?;
     let Some(stdout) = proc.stdout.take() else {
-        let _ = proc.kill();
-        let _ = proc.wait();
+        kill_process_tree(&mut proc);
         return Err(io::Error::other("preview command has no output"));
     };
 
@@ -371,8 +377,7 @@ pub(crate) fn preview_command(
         lines.push(line);
     }
 
-    let _ = proc.kill();
-    let _ = proc.wait();
+    kill_process_tree(&mut proc);
 
     if lines.is_empty() {
         return Err(io::Error::other("preview command printed nothing"));
@@ -416,6 +421,116 @@ pub(crate) fn complete_dirs_with_fd(
     Ok(dirs)
 }
 
+/// Starts the command in a process group of its own, so [kill_process_tree] stops all.
+/// Does nothing on windows.
+pub(crate) fn own_process_group(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(not(unix))]
+    let _ = cmd;
+}
+
+/// Stops the entire process tree
+pub(crate) fn kill_process_tree(proc: &mut Child) {
+    #[cfg(unix)]
+    {
+        use rustix::process::{Pid, Signal, kill_process_group};
+        let _ = kill_process_group(Pid::from_child(proc), Signal::KILL);
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if matches!(proc.try_wait(), Ok(None)) {
+            let _ = Command::new("taskkill.exe")
+                .args(["/T", "/F", "/PID", &proc.id().to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+    }
+
+    let _ = proc.kill();
+    let _ = proc.wait();
+}
+
+/// Reads up to max_lines lines of preview output.
+fn read_preview_lines(reader: impl Read, max_lines: usize) -> Vec<String> {
+    let mut reader = io::BufReader::new(reader.take(PREVIEW_COMMAND_MAX_BYTES));
+    let mut lines = Vec::with_capacity(max_lines);
+    let mut line = Vec::with_capacity(256);
+    let mut cut = false;
+
+    while lines.len() < max_lines {
+        let chunk = match reader.fill_buf() {
+            Ok([]) => break,
+            Ok(chunk) => chunk,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+
+        let newline = chunk.iter().position(|&b| b == b'\n');
+        let part = &chunk[..newline.unwrap_or(chunk.len())];
+        let room = PREVIEW_LINE_MAX_BYTES.saturating_sub(line.len());
+        line.extend_from_slice(&part[..part.len().min(room)]);
+        cut |= part.len() > room;
+
+        let used = part.len() + usize::from(newline.is_some());
+        reader.consume(used);
+
+        if newline.is_some() {
+            lines.push(finish_preview_line(&line, cut));
+            line.clear();
+            cut = false;
+        }
+    }
+
+    if !line.is_empty() && lines.len() < max_lines {
+        lines.push(finish_preview_line(&line, cut));
+    }
+
+    lines
+}
+
+/// Turns the raw bytes of a preview line into a string.
+fn finish_preview_line(mut bytes: &[u8], cut: bool) -> String {
+    if cut {
+        if let Err(e) = std::str::from_utf8(bytes)
+            && e.error_len().is_none()
+        {
+            bytes = &bytes[..e.valid_up_to()];
+        }
+        while let Some(esc) = bytes.iter().rposition(|&b| b == 0x1b)
+            && !is_complete_escape(&bytes[esc..])
+        {
+            bytes = &bytes[..esc];
+        }
+    }
+
+    let mut line = String::from_utf8_lossy(bytes).into_owned();
+    if line.ends_with('\r') {
+        line.pop();
+    }
+    if cut && line.contains('\x1b') {
+        line.push_str(ANSI_RESET);
+    }
+    line
+}
+
+fn is_complete_escape(seq: &[u8]) -> bool {
+    match seq.get(1) {
+        None => false,
+        Some(b'[') => seq[2..].iter().any(|b| (0x40..=0x7e).contains(b)),
+        Some(b']') => seq[2..].contains(&0x07) || seq[2..].windows(2).any(|w| w == b"\x1b\\"),
+        Some(_) => true,
+    }
+}
+
 /// Integration tests for proc
 #[cfg(test)]
 mod tests {
@@ -452,6 +567,45 @@ mod tests {
                 return Ok(());
             }
         };
+    }
+
+    #[test]
+    fn preview_lines_cap_a_huge_single_line() {
+        let huge = vec![b'a'; 50 * 1024 * 1024];
+        let lines = read_preview_lines(io::Cursor::new(huge), 10);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].len(), PREVIEW_LINE_MAX_BYTES);
+    }
+
+    #[test]
+    fn preview_lines_stop_at_max_lines_and_strip_cr() {
+        let lines = read_preview_lines(io::Cursor::new(b"one\r\ntwo\nthree\n".to_vec()), 2);
+        assert_eq!(lines, ["one", "two"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preview_command_kills_what_the_command_started() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let leaked = dir.path().join("leaked");
+        let script = format!(
+            "echo a.txt; (sleep 0.4; touch '{}'); true",
+            leaked.display()
+        );
+        let args: Vec<OsString> = vec!["-c".into(), script.into()];
+
+        let lines = preview_command(
+            OsStr::new("sh"),
+            &args,
+            None,
+            10,
+            Duration::from_millis(100),
+        )?;
+        assert_eq!(lines, ["a.txt"]);
+
+        thread::sleep(Duration::from_millis(700));
+        assert!(!leaked.exists(), "preview command left a process running");
+        Ok(())
     }
 
     #[test]

@@ -5,26 +5,36 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, Read};
+use std::mem;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, never, select};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 
+use crate::core::proc;
 use crate::core::workers::{CommandMode, CommandTask, RunnerCommand, WorkerResponse};
 
 /// Bytes of stderr kept for the error message.
-const MESSAGE_KEEP_BYTES: u64 = 4096;
+const MESSAGE_KEEP_BYTES: usize = 4096;
 
 /// Max lines shown in a non-modal message toast.
 const MESSAGE_MAX_LINES: usize = 12;
 
 // Max bytes kept per stream for the overlay output.
-const OVERLAY_MAX_BYTES: u64 = 128 * 1024;
+const OVERLAY_MAX_BYTES: usize = 128 * 1024;
 
 const CANCEL_POLL: Duration = Duration::from_millis(25);
+
+/// How long to wait for the rest of the output once the command exited.
+const STREAM_GRACE: Duration = Duration::from_millis(250);
+
+/// Stack size of the pipe reader threads.
+const PIPE_READER_STACK: usize = 128 * 1024;
+
+const PIPE_READ_CHUNK: usize = 8 * 1024;
 
 type ActiveMap = Arc<Mutex<HashMap<u64, Sender<()>>>>;
 
@@ -40,9 +50,6 @@ impl Drop for ActiveCommandGuard {
         }
     }
 }
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub(super) fn start(cmd_rx: Receiver<RunnerCommand>, res_tx: Sender<WorkerResponse>) {
     thread::spawn(move || {
@@ -155,47 +162,101 @@ fn spawn(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(proc::CREATE_NO_WINDOW);
     }
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
+    proc::own_process_group(&mut command);
 
     command.spawn()
 }
 
-fn cancel_tree(proc: &mut Child) {
-    #[cfg(unix)]
-    {
-        use rustix::process::{Pid, Signal, kill_process_group};
-        let _ = kill_process_group(Pid::from_child(proc), Signal::KILL);
-    }
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill.exe")
-            .args(["/T", "/F", "/PID", &proc.id().to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
-    }
-
-    let _ = proc.kill();
-    let _ = proc.wait();
+/// Bytes read from one pipe of a command.
+#[derive(Default)]
+struct Captured {
+    bytes: Vec<u8>,
+    truncated: bool,
+    taken: bool,
 }
 
-/// Read up to limit bytes and drains the rest.
-fn read_capped(mut reader: impl Read, limit: u64) -> (Vec<u8>, bool) {
-    let mut buf = Vec::new();
-    let _ = reader.by_ref().take(limit).read_to_end(&mut buf);
-    let drained = io::copy(&mut reader, &mut io::sink()).unwrap_or(0);
-    (buf, drained > 0)
+/// Reads one pipe of a command on a small thread.
+struct PipeCapture {
+    captured: Arc<Mutex<Captured>>,
+    done: Receiver<()>,
+}
+
+impl PipeCapture {
+    fn spawn(mut reader: impl Read + Send + 'static, limit: usize) -> Self {
+        let captured = Arc::new(Mutex::new(Captured::default()));
+        let shared = Arc::clone(&captured);
+        let (done_tx, done) = bounded::<()>(0);
+
+        let _ = thread::Builder::new()
+            .name("runa-cmd-pipe".into())
+            .stack_size(PIPE_READER_STACK)
+            .spawn(move || {
+                let _done = done_tx;
+                let mut buf = [0u8; PIPE_READ_CHUNK];
+                loop {
+                    let n = match reader.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    };
+                    let Ok(mut c) = shared.lock() else { break };
+                    if !c.taken {
+                        let room = limit.saturating_sub(c.bytes.len());
+                        c.bytes.extend_from_slice(&buf[..n.min(room)]);
+                        c.truncated |= n > room;
+                    }
+                }
+            });
+
+        Self { captured, done }
+    }
+
+    fn finish(self, deadline: Instant) -> (Vec<u8>, bool) {
+        let _ = self.done.recv_deadline(deadline);
+        let Ok(mut c) = self.captured.lock() else {
+            return Default::default();
+        };
+        c.taken = true;
+        (mem::take(&mut c.bytes), c.truncated)
+    }
+}
+
+impl Drop for PipeCapture {
+    fn drop(&mut self) {
+        if let Ok(mut c) = self.captured.lock() {
+            c.taken = true;
+            c.bytes = Vec::new();
+        }
+    }
+}
+
+/// Waits for the command to exit.
+///
+/// # Returns
+/// None when the command was cancelled.
+fn wait_proc(proc: &mut Child, cancel: Option<&Receiver<()>>) -> Option<io::Result<ExitStatus>> {
+    let Some(cancel) = cancel else {
+        return Some(proc.wait());
+    };
+
+    loop {
+        match proc.try_wait() {
+            Ok(Some(status)) => return Some(Ok(status)),
+            Ok(None) => {}
+            Err(e) => return Some(Err(e)),
+        }
+        match cancel.recv_timeout(CANCEL_POLL) {
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
+                proc::kill_process_tree(proc);
+                return None;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
 }
 
 fn first_non_empty_line(bytes: &[u8]) -> Option<String> {
@@ -229,95 +290,6 @@ fn collect_message_lines(primary: &[u8], fallback: &[u8], truncated: bool) -> Op
     Some(kept.join("\n"))
 }
 
-fn capture_streams(proc: &mut Child, limit: u64) -> (Vec<u8>, Vec<u8>, bool) {
-    let stderr_handle = proc
-        .stderr
-        .take()
-        .map(|stderr| thread::spawn(move || read_capped(stderr, limit)));
-
-    let (stdout_buf, stdout_trunc) = proc
-        .stdout
-        .take()
-        .map(|stdout| read_capped(stdout, limit))
-        .unwrap_or_default();
-
-    let (stderr_buf, stderr_trunc) = stderr_handle
-        .and_then(|h| h.join().ok())
-        .unwrap_or_default();
-
-    (stdout_buf, stderr_buf, stdout_trunc || stderr_trunc)
-}
-
-fn capture_streams_cancellable(
-    proc: &mut Child,
-    limit: u64,
-    cancel: &Receiver<()>,
-) -> Option<(Vec<u8>, Vec<u8>, bool)> {
-    let out_rx = proc.stdout.take().map(|stdout| {
-        let (tx, rx) = bounded(1);
-        thread::spawn(move || {
-            let _ = tx.send(read_capped(stdout, limit));
-        });
-        rx
-    });
-    let err_rx = proc.stderr.take().map(|stderr| {
-        let (tx, rx) = bounded(1);
-        thread::spawn(move || {
-            let _ = tx.send(read_capped(stderr, limit));
-        });
-        rx
-    });
-
-    let idle = never::<(Vec<u8>, bool)>();
-    let mut stdout = out_rx.is_none().then(Default::default);
-    let mut stderr = err_rx.is_none().then(Default::default);
-
-    while stdout.is_none() || stderr.is_none() {
-        let out_sel = match (&out_rx, &stdout) {
-            (Some(rx), None) => rx,
-            _ => &idle,
-        };
-        let err_sel = match (&err_rx, &stderr) {
-            (Some(rx), None) => rx,
-            _ => &idle,
-        };
-
-        select! {
-            recv(cancel) -> _ => {
-                cancel_tree(proc);
-                return None;
-            }
-            recv(out_sel) -> res => {
-                stdout = Some(res.unwrap_or_default());
-            }
-            recv(err_sel) -> res => {
-                stderr = Some(res.unwrap_or_default());
-            }
-        }
-    }
-
-    let (stdout_buf, stdout_trunc) = stdout.unwrap_or_default();
-    let (stderr_buf, stderr_trunc) = stderr.unwrap_or_default();
-    Some((stdout_buf, stderr_buf, stdout_trunc || stderr_trunc))
-}
-
-fn wait_cancellable(proc: &mut Child, cancel: &Receiver<()>) -> Option<io::Result<ExitStatus>> {
-    loop {
-        match proc.try_wait() {
-            Ok(Some(status)) => return Some(Ok(status)),
-            Ok(None) => {}
-            Err(e) => return Some(Err(e)),
-        }
-        match cancel.recv_timeout(CANCEL_POLL) {
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                cancel_tree(proc);
-                return None;
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-    }
-}
-
 fn build_overlay_lines(stdout: &[u8], stderr: &[u8]) -> Vec<String> {
     let mut lines: Vec<String> = String::from_utf8_lossy(stdout)
         .lines()
@@ -340,7 +312,7 @@ fn build_overlay_lines(stdout: &[u8], stderr: &[u8]) -> Vec<String> {
     lines
 }
 
-/// Waits for the command and reports a failure with the first line of its stderr.
+/// Waits for the command and reports its result according to its mode.
 fn wait_for(
     mut proc: Child,
     name: &str,
@@ -348,66 +320,60 @@ fn wait_for(
     cancel: Option<(Receiver<()>, ActiveCommandGuard)>,
     res_tx: &Sender<WorkerResponse>,
 ) {
-    match mode {
-        CommandMode::Background { check_status } => {
-            let (stderr, _) = proc
-                .stderr
-                .take()
-                .map(|s| read_capped(s, MESSAGE_KEEP_BYTES))
-                .unwrap_or_default();
+    let limit = match mode {
+        CommandMode::Overlay { .. } => OVERLAY_MAX_BYTES,
+        CommandMode::Background { .. } | CommandMode::Message => MESSAGE_KEEP_BYTES,
+    };
+    let stdout = proc.stdout.take().map(|s| PipeCapture::spawn(s, limit));
+    let stderr = proc.stderr.take().map(|s| PipeCapture::spawn(s, limit));
 
-            let message = match proc.wait() {
-                Ok(_) if !check_status => return,
-                Ok(status) if status.success() => return,
+    let cancel_rx = cancel.as_ref().map(|(rx, _guard)| rx);
+    let Some(status) = wait_proc(&mut proc, cancel_rx) else {
+        return;
+    };
+
+    if let CommandMode::Background { check_status } = mode
+        && matches!(&status, Ok(s) if !check_status || s.success())
+    {
+        return;
+    }
+
+    let deadline = Instant::now() + STREAM_GRACE;
+    let (stdout, stdout_trunc) = stdout.map(|p| p.finish(deadline)).unwrap_or_default();
+    let (stderr, stderr_trunc) = stderr.map(|p| p.finish(deadline)).unwrap_or_default();
+    let truncated = stdout_trunc || stderr_trunc;
+
+    let response = match mode {
+        CommandMode::Background { .. } => {
+            let message = match status {
                 Ok(status) => match first_non_empty_line(&stderr) {
                     Some(line) => format!("{name}: {status}: {line}"),
                     None => format!("{name}: {status}"),
                 },
                 Err(e) => format!("{name}: {e}"),
             };
-
-            let _ = res_tx.send(WorkerResponse::Error(message));
+            WorkerResponse::Error(message)
         }
-        CommandMode::Message => {
-            let (stdout, stderr, truncated) = capture_streams(&mut proc, MESSAGE_KEEP_BYTES);
-
-            let response = match proc.wait() {
-                Ok(status) if status.success() => {
-                    let msg = match collect_message_lines(&stdout, &stderr, truncated) {
-                        Some(text) if text.contains('\n') => format!("{name}:\n{text}"),
-                        Some(line) => format!("{name}: {}", line.trim()),
-                        None => format!("{name}: done"),
-                    };
-                    WorkerResponse::Message(msg)
-                }
-                Ok(status) => {
-                    let msg = match collect_message_lines(&stderr, &stdout, truncated) {
-                        Some(text) if text.contains('\n') => format!("{name}: {status}\n{text}"),
-                        Some(line) => format!("{name}: {status}: {}", line.trim()),
-                        None => format!("{name}: {status}"),
-                    };
-                    WorkerResponse::Error(msg)
-                }
-                Err(e) => WorkerResponse::Error(format!("{name}: {e}")),
-            };
-            let _ = res_tx.send(response);
-        }
+        CommandMode::Message => match status {
+            Ok(status) if status.success() => {
+                let msg = match collect_message_lines(&stdout, &stderr, truncated) {
+                    Some(text) if text.contains('\n') => format!("{name}:\n{text}"),
+                    Some(line) => format!("{name}: {}", line.trim()),
+                    None => format!("{name}: done"),
+                };
+                WorkerResponse::Message(msg)
+            }
+            Ok(status) => {
+                let msg = match collect_message_lines(&stderr, &stdout, truncated) {
+                    Some(text) if text.contains('\n') => format!("{name}: {status}\n{text}"),
+                    Some(line) => format!("{name}: {status}: {}", line.trim()),
+                    None => format!("{name}: {status}"),
+                };
+                WorkerResponse::Error(msg)
+            }
+            Err(e) => WorkerResponse::Error(format!("{name}: {e}")),
+        },
         CommandMode::Overlay { id, tab_id } => {
-            let (stdout, stderr, truncated, status) = if let Some((cancel_rx, _guard)) = cancel {
-                let Some((stdout, stderr, truncated)) =
-                    capture_streams_cancellable(&mut proc, OVERLAY_MAX_BYTES, &cancel_rx)
-                else {
-                    return;
-                };
-                let Some(status) = wait_cancellable(&mut proc, &cancel_rx) else {
-                    return;
-                };
-                (stdout, stderr, truncated, status)
-            } else {
-                let (stdout, stderr, truncated) = capture_streams(&mut proc, OVERLAY_MAX_BYTES);
-                (stdout, stderr, truncated, proc.wait())
-            };
-
             let (lines, success, exit_code) = match status {
                 Ok(status) => (
                     build_overlay_lines(&stdout, &stderr),
@@ -416,17 +382,18 @@ fn wait_for(
                 ),
                 Err(e) => (vec![format!("{name}: {e}")], false, None),
             };
-
-            let _ = res_tx.send(WorkerResponse::CommandOutput {
+            WorkerResponse::CommandOutput {
                 id,
                 lines,
                 success,
                 exit_code,
                 truncated,
                 tab_id,
-            });
+            }
         }
-    }
+    };
+
+    let _ = res_tx.send(response);
 }
 
 #[cfg(test)]
@@ -561,6 +528,32 @@ mod tests {
             true,
         );
         assert_eq!(error_message(&res_rx), "sh: exit status: 3: runa");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launcher_reports_while_spawned_proc_keeps_stderr_open() {
+        let started = Instant::now();
+        let (res_rx, _dir) = run("sh", &["-c", "echo started >&2; sleep 3 & exit 3"], true);
+        match res_rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(WorkerResponse::Error(msg)) => assert_eq!(msg, "sh: exit status: 3: started"),
+            other => panic!("expected an error before the spawned proc exits, got {other:?}"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn message_mode_reports_while_spawned_proc_keeps_stdout_open() {
+        let (res_rx, _dir) = run_mode(
+            "sh",
+            &["-c", "echo pushed; sleep 3 &"],
+            CommandMode::Message,
+        );
+        match res_rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(WorkerResponse::Message(msg)) => assert_eq!(msg, "sh: pushed"),
+            other => panic!("expected message before the spawned proc exits, got {other:?}"),
+        }
     }
 
     #[test]
