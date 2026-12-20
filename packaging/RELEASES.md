@@ -54,6 +54,12 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test
 ```
 
+If all checks pass, commit:
+
+```sh
+git commit -am "chore(release): vX.Y.Z"
+```
+
 ---
 
 ## 2. crates.io dry run
@@ -64,11 +70,10 @@ cargo publish --dry-run
 
 ---
 
-## 3. Commit, tag and push
+## 3. Tag and push
 
 
 ```sh
-git commit -am "chore(release): vX.Y.Z"
 git tag -s vX.Y.Z -m "Release vX.Y.Z: <changelog title>" -m "See CHANGELOG.md for more details."
 git push --atomic origin main vX.Y.Z
 ```
