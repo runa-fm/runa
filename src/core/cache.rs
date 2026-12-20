@@ -52,6 +52,7 @@ impl CachedDir {
     crate::getters! {
         entries: &Arc<[FileEntry]>,
         sort_column: &Option<Arc<StrBuffer>>,
+        read_at: Instant,
     }
 }
 

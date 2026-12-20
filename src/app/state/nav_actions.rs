@@ -277,8 +277,13 @@ impl AppState {
 
         if let Some(val) = workers.cache().get(&path, sort_config, &list_opts) {
             let (entries, sort_column) = (val.entries(), val.sort_column());
-            self.nav
-                .update_from_worker(path, entries.clone(), sort_column.clone(), focus.clone());
+            self.nav.update_from_worker(
+                path,
+                entries.clone(),
+                sort_column.clone(),
+                focus.clone(),
+                Some(val.read_at()),
+            );
             self.is_loading = false;
         } else if let Some(parent) = self.nav.current_dir().parent()
             && path == parent
@@ -288,8 +293,13 @@ impl AppState {
                     .get(parent, self.nav.sort_config(), &self.dir_list_options())
         {
             let (entries, sort_column) = (val.entries(), val.sort_column());
-            self.nav
-                .update_from_worker(path, entries.clone(), sort_column.clone(), focus.clone());
+            self.nav.update_from_worker(
+                path,
+                entries.clone(),
+                sort_column.clone(),
+                focus.clone(),
+                Some(val.read_at()),
+            );
             self.is_loading = false;
         } else {
             self.is_loading = true;

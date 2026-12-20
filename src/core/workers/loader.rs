@@ -64,6 +64,7 @@ pub(super) fn start(
                         sort_column: sort_column_arc,
                         request,
                         tab_id,
+                        read_at: Some(read_at),
                     });
                 }
                 Err(e) => {

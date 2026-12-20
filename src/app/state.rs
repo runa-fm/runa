@@ -367,6 +367,7 @@ impl AppState {
                 focus,
                 sort_column,
                 request,
+                read_at,
                 ..
             } => match request {
                 DirRequest::Nav(request_id) => {
@@ -379,7 +380,7 @@ impl AppState {
                         };
 
                         self.nav
-                            .update_from_worker(path, entries, sort_column, focus);
+                            .update_from_worker(path, entries, sort_column, focus, read_at);
                         self.is_loading = false;
 
                         self.request_parent_content(workers);
@@ -728,7 +729,7 @@ impl AppState {
             always_show: Arc::clone(self.config.general().always_show()),
             request: DirRequest::Nav(request_id),
             tab_id: self.tab_id(),
-            read_at: Instant::now(),
+            read_at: self.nav.read_at(),
         });
     }
 
@@ -1053,7 +1054,7 @@ mod tests {
             .map(|name| FileEntry::new(OsString::from(name), 0, None))
             .collect();
         app.nav
-            .update_from_worker(dir.clone(), Arc::clone(&entries), None, None);
+            .update_from_worker(dir.clone(), Arc::clone(&entries), None, None, None);
 
         app.refresh_changed_dirs(&workers, std::slice::from_ref(&dir));
         let request_id = app.nav.request_id();
@@ -1067,10 +1068,48 @@ mod tests {
             sort_column: None,
             request: DirRequest::Nav(request_id),
             tab_id: None,
+            read_at: None,
         };
         app.handle_worker_response(loaded, &workers);
 
         assert_eq!(app.nav().selected_entry().map(|e| e.name_str()), Some("c"));
+        Ok(())
+    }
+
+    #[test]
+    fn resort_after_invalidation_does_not_cache_stale_entries()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let workers = dummy_workers();
+        let temp = tempdir()?;
+        std::fs::File::create(temp.path().join("a.txt"))?;
+        let mut app = AppState::from_dir(Arc::new(dummy_config()), temp.path())?;
+        let dir = app.nav().current_dir().to_path_buf();
+
+        app.request_dir_load(&workers, None);
+        let loaded = workers.response_rx().recv_timeout(Duration::from_secs(5))?;
+        app.handle_worker_response(loaded, &workers);
+        assert!(app.nav.read_at().is_some());
+
+        workers.cache().invalidate_path(&dir);
+        app.request_dir_sort(&workers, None);
+
+        loop {
+            match workers.response_rx().recv_timeout(Duration::from_secs(5))? {
+                WorkerResponse::DirectoryLoaded {
+                    path,
+                    request: DirRequest::Nav(_),
+                    ..
+                } if path == dir => break,
+                _ => {}
+            }
+        }
+
+        assert!(
+            workers
+                .cache()
+                .get(&dir, app.nav.sort_config(), &app.dir_list_options())
+                .is_none()
+        );
         Ok(())
     }
 
@@ -1082,7 +1121,8 @@ mod tests {
         let dir = app.nav().current_dir().to_path_buf();
         let sub = dir.join("sub");
         let entries = Arc::from(vec![FileEntry::new(OsString::from("sub"), 0, None)]);
-        app.nav.update_from_worker(dir.clone(), entries, None, None);
+        app.nav
+            .update_from_worker(dir.clone(), entries, None, None, None);
 
         let id = app.preview.prepare_new_request(sub.clone());
         let lines = crate::core::preview::PreviewLines::Text(vec!["hello".to_string()]);
@@ -1303,7 +1343,8 @@ mod tests {
             .iter()
             .map(|name| FileEntry::new(OsString::from(name), 0, None))
             .collect();
-        app.nav.update_from_worker(dir.clone(), initial, None, None);
+        app.nav
+            .update_from_worker(dir.clone(), initial, None, None, None);
         app.nav.move_down();
 
         app.prompt_delete(false);
@@ -1317,6 +1358,7 @@ mod tests {
                 sort_column: None,
                 request: DirRequest::Nav(request_id),
                 tab_id: None,
+                read_at: None,
             },
             &workers,
         );

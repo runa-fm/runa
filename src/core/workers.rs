@@ -29,6 +29,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, unbounded};
 
@@ -208,6 +209,7 @@ pub(crate) enum WorkerResponse {
         sort_column: Option<Arc<StrBuffer>>,
         request: DirRequest,
         tab_id: Option<usize>,
+        read_at: Option<Instant>,
     },
     PreviewLoaded {
         path: PathBuf,

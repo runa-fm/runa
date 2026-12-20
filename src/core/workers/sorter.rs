@@ -47,14 +47,16 @@ pub(super) fn start(
             let sort_column_arc: Option<Arc<StrBuffer>> =
                 sort_column.map(|v| Arc::new(StrBuffer::from_iter(v)));
 
-            cache.insert_if_newer(
-                &path,
-                sort_config,
-                &list,
-                Arc::clone(&entries_arc),
-                sort_column_arc.clone(),
-                read_at,
-            );
+            if let Some(read_at) = read_at {
+                cache.insert_if_newer(
+                    &path,
+                    sort_config,
+                    &list,
+                    Arc::clone(&entries_arc),
+                    sort_column_arc.clone(),
+                    read_at,
+                );
+            }
 
             let _ = res_tx.send(WorkerResponse::DirectoryLoaded {
                 path,
@@ -63,6 +65,7 @@ pub(super) fn start(
                 sort_column: sort_column_arc,
                 request,
                 tab_id,
+                read_at,
             });
         }
     });

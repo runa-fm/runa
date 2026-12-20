@@ -44,7 +44,7 @@ pub(crate) struct SortDirTask {
     pub(crate) always_show: Arc<HashSet<OsString>>,
     pub(crate) request: DirRequest,
     pub(crate) tab_id: Option<usize>,
-    pub(crate) read_at: Instant,
+    pub(crate) read_at: Option<Instant>,
 }
 
 pub(crate) struct PreviewTask {

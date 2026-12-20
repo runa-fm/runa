@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::app::Clipboard;
 use crate::core::{FileEntry, listing::SortConfig};
@@ -86,6 +87,7 @@ pub(crate) struct NavState {
     sort_config: SortConfig,
     request_id: u64,
     reload_id: Option<u64>,
+    read_at: Option<Instant>,
 
     // UI releted fields
     sort_column: Option<Arc<StrBuffer>>,
@@ -119,6 +121,7 @@ impl NavState {
             display_path,
             request_id: 0,
             reload_id: None,
+            read_at: None,
         }
     }
 
@@ -141,6 +144,7 @@ impl NavState {
         active_filter: &str,
         display_path: &str,
         request_id: u64,
+        read_at: Option<Instant>,
     }
 
     pub(crate) fn entries_arc(&self) -> Arc<[FileEntry]> {
@@ -187,6 +191,7 @@ impl NavState {
         self.save_position();
 
         self.current_dir = path;
+        self.read_at = None;
         // instantly ends all pending messages from the previous directory.
         self.request_id = self.request_id.wrapping_add(1);
     }
@@ -199,11 +204,13 @@ impl NavState {
         entries: Arc<[FileEntry]>,
         sort_column: Option<Arc<StrBuffer>>,
         focus: Option<OsString>,
+        read_at: Option<Instant>,
     ) {
         self.current_dir = path;
         self.display_path = path::format_display_path(&self.current_dir);
         self.entries = entries;
         self.sort_column = sort_column;
+        self.read_at = read_at;
 
         self.restore_filter_for_current_dir();
         self.rebuild_shown_cache();
@@ -423,6 +430,7 @@ mod tests {
             Arc::from(entries.clone()),
             None,
             None,
+            None,
         );
 
         assert_eq!(
@@ -496,6 +504,7 @@ mod tests {
             Arc::from(sub_entries.clone()),
             None,
             None,
+            None,
         );
 
         for _ in 0..5 {
@@ -510,6 +519,7 @@ mod tests {
                 Arc::from(base_entries.clone()),
                 None,
                 None,
+                None,
             );
 
             nav.move_down();
@@ -519,6 +529,7 @@ mod tests {
             nav.update_from_worker(
                 subdir_path.clone(),
                 Arc::from(sub_entries.clone()),
+                None,
                 None,
                 None,
             );
@@ -557,7 +568,7 @@ mod tests {
         entries.shuffle(&mut rng());
 
         let mut nav = NavState::new(base_path.clone());
-        nav.update_from_worker(base_path.clone(), Arc::from(entries), None, None);
+        nav.update_from_worker(base_path.clone(), Arc::from(entries), None, None, None);
 
         let target_name = "file_manager.rs";
 
@@ -602,7 +613,7 @@ mod tests {
         entries.shuffle(&mut rng());
 
         let mut nav = NavState::new(base_path.clone());
-        nav.update_from_worker(base_path.clone(), Arc::from(entries), None, None);
+        nav.update_from_worker(base_path.clone(), Arc::from(entries), None, None, None);
 
         let mut clipboard = Clipboard::default();
 
