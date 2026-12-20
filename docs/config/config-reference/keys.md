@@ -37,10 +37,9 @@ Names are case-insensitive and also work with modifiers, e.g. `<c-pgup>`. Any ot
 
 | Option              | Default                 | Action                                                 |
 |---------------------|-------------------------|--------------------------------------------------------|
-| `open_file`         | `["enter"]`             | Open the selected file or enter directory              |
-| `delete`            | `["d"]`                 | Delete file (controlled by `[general] move_to_trash`)  |
-| `alternate_delete`  | `["<m-d>"]`             | Alternate between moving to trash and permanent delete |
-| `copy`              | `["y"]`                 | Copy file to clipboard                                 |
+| `open_file`         | `["enter"]`             | Open the selected file or enter directory             |
+| `delete`            | `["d"]`                 | Delete file (controlled by `[general] move_to_trash`) |
+| `copy`              | `["y"]`                 | Copy file to clipboard                                |
 | `paste`             | `["p"]`                 | Paste file from clipboard                              |
 | `rename`            | `["r"]`                 | Rename file                                            |
 | `create`            | `["n"]`                 | Create new file                                        |
@@ -140,12 +139,12 @@ Pressing `1` to `9` switches directly to a tab by its index.
 
 Supported on Linux and Windows. On macOS, opening the Trash view shows an unsupported notice.
 
-| Key                                           | Action                                                          |
-|-----------------------------------------------|-----------------------------------------------------------------|
-| `r`                                           | Restore selected or marked items to their original location     |
-| `d` / `<m-d>` (`delete` / `alternate_delete`) | Permanently delete selected or marked items (with confirmation) |
-| `E`                                           | Empty trash (with confirmation)                                 |
-| `h` / `Left` (`go_parent`)                    | Return to the previous directory (only when opened via `g t`)   |
+| Key                         | Action                                                          |
+|-----------------------------|-----------------------------------------------------------------|
+| `r`                         | Restore selected or marked items to their original location     |
+| `d` (`delete`)              | Permanently delete selected or marked items (with confirmation) |
+| `E`                         | Empty trash (with confirmation)                                 |
+| `h` / `Left` (`go_parent`)  | Return to the previous directory (only when opened via `g t`)   |
 
 Dedicated Trash tabs opened via `rn trash` or `[general.startup] tabs` stay fixed to Trash, so `go_parent`, `g h`, and `g p` do nothing there. When Trash is opened from a normal tab via `g t`, `go_parent`, `g h`, and `g p` all exit Trash.
 

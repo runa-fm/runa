@@ -4,8 +4,10 @@
 //! configuration file.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use serde::Deserialize;
+use serde::de::{IgnoredAny, IntoDeserializer, MapAccess, Visitor, value};
 
 #[derive(Debug)]
 pub(super) struct InputKeyLists(pub(super) Box<[String]>);
@@ -77,10 +79,36 @@ impl<'de> Deserialize<'de> for Keys {
     where
         D: serde::Deserializer<'de>,
     {
-        let user_bindings = HashMap::<InputKeys, InputKeyLists>::deserialize(deserializer)?;
-        let mut keys = Keys::default();
-        keys.bindings.extend(user_bindings);
-        Ok(keys)
+        struct KeysVisitor;
+
+        impl<'de> Visitor<'de> for KeysVisitor {
+            type Value = Keys;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a map of keybindings")
+            }
+
+            fn visit_map<M>(self, mut map: M) -> Result<Keys, M::Error>
+            where
+                M: MapAccess<'de>,
+            {
+                let mut keys = Keys::default();
+                while let Some(name) = map.next_key::<String>()? {
+                    let parsed: Result<InputKeys, value::Error> =
+                        InputKeys::deserialize(name.into_deserializer());
+
+                    if let Ok(key) = parsed {
+                        let list = map.next_value::<InputKeyLists>()?;
+                        keys.bindings.insert(key, list);
+                    } else {
+                        let _ = map.next_value::<IgnoredAny>()?;
+                    }
+                }
+                Ok(keys)
+            }
+        }
+
+        deserializer.deserialize_map(KeysVisitor)
     }
 }
 
@@ -113,7 +141,6 @@ define_keys!(
     ClearClipboard => clear_clipboard = ["<f2>"],
     ClearFilter => clear_filter = ["<c-f>"],
     ClearAll => clear_all = ["<c-l>"],
-    AlternateDelete => alternate_delete = ["<m-d>"],
     SelectAll => select_all = ["<c-a>"],
     PrefixGoTo => prefix_go_to = ["g"],
     GoToTop => go_to_top = ["g"],
@@ -138,3 +165,23 @@ define_keys!(
     KeybindHelp => keybind_help = ["?"],
     Reload => reload = ["<c-r>"],
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_key_names() {
+        let keys: Keys = toml::from_str(
+            r#"
+            delete = ["x"]
+            alternate_delete = ["<m-d>"]
+            nonexistent_key = "z"
+            "#,
+        )
+        .expect("unknown key names should not fail config parsing");
+
+        assert_eq!(keys.delete(), &["x"]);
+        assert_eq!(keys.quit(), &["q", "esc"]);
+    }
+}

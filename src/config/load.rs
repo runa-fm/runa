@@ -149,3 +149,14 @@ impl Default for Config {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_configs_parse() {
+        toml::from_str::<RawConfig>(FULL_TOML).expect("runa_full.toml should parse");
+        toml::from_str::<RawConfig>(MINIMAL_TOML).expect("runa_minimal.toml should parse");
+    }
+}

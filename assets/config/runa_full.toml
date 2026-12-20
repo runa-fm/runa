@@ -33,7 +33,6 @@ always_show = []
 max_find_results = 20000
 
 # Toggle to move deleted files to the recycle bin instead of being permanently deleted.
-# This will set the default delete key, the alternate_delete key will then alternate between the toggle.
 move_to_trash = true
 
 # Configure up to 9 startup tabs by defining the paths of which the tabs will open at startup.
@@ -587,7 +586,6 @@ clear_filter        = ["<c-f>"]
 clear_clipboard     = ["<f2>"]
 clear_all           = ["<c-l>"]
 select_all          = ["<c-a>"]
-alternate_delete    = ["<m-d>"]    # Alternates between move_to_trash and permanently delete
 go_to_bottom        = ["G"]
 keybind_help        = ["?"]
 reload              = ["<c-r>"]

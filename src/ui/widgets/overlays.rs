@@ -295,7 +295,6 @@ const HELP_DATA: &[HelpSection] = &[
             HelpEntry { key: InputKeys::Create, desc: "Create file" },
             HelpEntry { key: InputKeys::CreateDirectory, desc: "Create directory" },
             HelpEntry { key: InputKeys::Delete, desc: "Delete / move to trash" },
-            HelpEntry { key: InputKeys::AlternateDelete, desc: "Alternate delete mode" },
             HelpEntry { key: InputKeys::Filter, desc: "Filter entries" },
             HelpEntry { key: InputKeys::Find, desc: "Find (fuzzy)" },
             HelpEntry { key: InputKeys::MoveFile, desc: "Move file(s)" },

@@ -184,7 +184,7 @@ impl AppState {
                 }
                 KeypressResult::Consumed
             }
-            Action::File(FileAction::Delete | FileAction::AlternateDelete) => {
+            Action::File(FileAction::Delete) => {
                 if let Some(trash) = self.trash.as_ref() {
                     let items = trash.target_items();
                     if !items.is_empty() {

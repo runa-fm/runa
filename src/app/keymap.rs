@@ -56,7 +56,6 @@ pub(crate) enum FileAction {
     ShowInfo,
     Find,
     MoveFile,
-    AlternateDelete,
     ClearClipboard,
 }
 
@@ -168,7 +167,6 @@ impl Keymap {
         bind!(keys.show_info(),         Action::File(F::ShowInfo));
         bind!(keys.find(),              Action::File(F::Find));
         bind!(keys.clear_clipboard(),   Action::File(F::ClearClipboard));
-        bind!(keys.alternate_delete(),  Action::File(F::AlternateDelete));
 
         // TabActions
         bind!(keys.tab_new(),           Action::Tab(T::New));

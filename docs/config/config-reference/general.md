@@ -73,7 +73,7 @@ Configure the maximum number of find/search results to display. Higher values in
 - **Type**: `boolean`
 - **Default**: `true`
 
-When enabled, deleted files are moved to the recycle bin instead of being permanently deleted. This setting controls the default delete action; the `alternate_delete` keybind alternates between the two behaviors on a per-delete basis.
+When enabled, deleted files are moved to the recycle bin instead of being permanently deleted.
 
 ## Startup Configuration
 

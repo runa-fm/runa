@@ -52,10 +52,6 @@ impl AppState {
                 let is_trash = self.config.general().move_to_trash();
                 self.prompt_delete(is_trash);
             }
-            FileAction::AlternateDelete => {
-                let is_trash = !self.config.general().move_to_trash();
-                self.prompt_delete(is_trash);
-            }
             FileAction::Copy => {
                 let nav = &mut self.nav;
                 self.actions.action_copy(nav, clipboard, false);
