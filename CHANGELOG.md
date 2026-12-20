@@ -2,7 +2,9 @@
 
 All the changes made to runa are documented here.
 
-## [0.16.3] - UNRELEASED
+## [0.16.3] - 2026-12-20
+
+#### Preview, command runner, and cache fixes with snappier UI updates.
 
 ### Fixed
 - **Directory cache**: Directory listings are now correctly removed from `DirCache`.
