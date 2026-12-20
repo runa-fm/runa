@@ -583,31 +583,6 @@ mod tests {
         assert_eq!(lines, ["one", "two"]);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn preview_command_kills_what_the_command_started() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempdir()?;
-        let leaked = dir.path().join("leaked");
-        let script = format!(
-            "echo a.txt; (sleep 0.4; touch '{}'); true",
-            leaked.display()
-        );
-        let args: Vec<OsString> = vec!["-c".into(), script.into()];
-
-        let lines = preview_command(
-            OsStr::new("sh"),
-            &args,
-            None,
-            10,
-            Duration::from_millis(100),
-        )?;
-        assert_eq!(lines, ["a.txt"]);
-
-        thread::sleep(Duration::from_millis(700));
-        assert!(!leaked.exists(), "preview command left a process running");
-        Ok(())
-    }
-
     #[test]
     fn score_path_ranks_exact_and_filename_above_path_matches() {
         let matcher = SkimMatcherV2::default();

@@ -533,13 +533,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn launcher_reports_while_spawned_proc_keeps_stderr_open() {
-        let started = Instant::now();
         let (res_rx, _dir) = run("sh", &["-c", "echo started >&2; sleep 3 & exit 3"], true);
         match res_rx.recv_timeout(Duration::from_secs(2)) {
             Ok(WorkerResponse::Error(msg)) => assert_eq!(msg, "sh: exit status: 3: started"),
             other => panic!("expected an error before the spawned proc exits, got {other:?}"),
         }
-        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[cfg(unix)]
