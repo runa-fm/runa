@@ -728,6 +728,7 @@ impl AppState {
             always_show: Arc::clone(self.config.general().always_show()),
             request: DirRequest::Nav(request_id),
             tab_id: self.tab_id(),
+            read_at: Instant::now(),
         });
     }
 

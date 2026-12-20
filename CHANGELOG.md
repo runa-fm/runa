@@ -4,6 +4,12 @@ All the changes made to runa are documented here.
 
 ## [0.16.3] - UNRELEASED
 
+### Fixed
+- **Directory cache**: Directory listings are now correctly removed from `DirCache`.
+- **Commands**:
+    - Fixed an issue where a stuck background command process could not closed resulting in the thread wating for `runa` to close.
+    - Preview commands now start their own process group which is then stopped when the preview is done.
+
 ### Internal
 - **Dependencies**:
     - Updated `jiff` to `1.1.1`

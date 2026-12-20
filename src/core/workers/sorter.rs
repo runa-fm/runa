@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
 use dashmap::DashMap;
@@ -33,6 +32,7 @@ pub(super) fn start(
             always_show,
             request,
             tab_id,
+            read_at,
         }) = task_rx.recv()
         {
             let mut entries_vec = entries.to_vec();
@@ -53,7 +53,7 @@ pub(super) fn start(
                 &list,
                 Arc::clone(&entries_arc),
                 sort_column_arc.clone(),
-                Instant::now(),
+                read_at,
             );
 
             let _ = res_tx.send(WorkerResponse::DirectoryLoaded {
@@ -66,4 +66,52 @@ pub(super) fn start(
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    use crate::core::FileEntry;
+    use crate::core::listing::SortConfig;
+    use crate::core::workers::test_support::{TEST_TAB_ID, TEST_TIMEOUT, test_list_opts};
+    use crate::core::workers::{DirRequest, SortDirTask, WorkerResponse, Workers};
+
+    #[test]
+    fn sort_of_invalidated_dir_is_not_cached() -> Result<(), Box<dyn std::error::Error>> {
+        let workers = Workers::spawn();
+        let path = PathBuf::from("/runa/sorted");
+        let read_at = Instant::now();
+
+        workers.cache().invalidate_path(&path);
+        workers.send_sort(SortDirTask {
+            path: path.clone(),
+            entries: Arc::from([FileEntry::new(OsString::from("a.txt"), 0, None)]),
+            focus: None,
+            list: test_list_opts(),
+            sort_config: SortConfig::default(),
+            sort_date_format: Arc::from(""),
+            always_show: Arc::new(HashSet::new()),
+            request: DirRequest::Nav(1),
+            tab_id: TEST_TAB_ID,
+            read_at,
+        });
+
+        match workers.response_rx().recv_timeout(TEST_TIMEOUT)? {
+            WorkerResponse::DirectoryLoaded { .. } => {}
+            other => return Err(format!("unexpected response: {other:?}").into()),
+        }
+
+        assert!(
+            workers
+                .cache()
+                .get(&path, SortConfig::default(), &test_list_opts())
+                .is_none()
+        );
+        Ok(())
+    }
 }

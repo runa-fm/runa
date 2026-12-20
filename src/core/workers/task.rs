@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::core::FileEntry;
 use crate::core::listing::{DirListOptions, SortConfig};
@@ -43,6 +44,7 @@ pub(crate) struct SortDirTask {
     pub(crate) always_show: Arc<HashSet<OsString>>,
     pub(crate) request: DirRequest,
     pub(crate) tab_id: Option<usize>,
+    pub(crate) read_at: Instant,
 }
 
 pub(crate) struct PreviewTask {
