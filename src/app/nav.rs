@@ -170,14 +170,9 @@ impl NavState {
     /// Saves the current selection position for the current directory.
     pub(crate) fn save_position(&mut self) {
         if let Some(entry) = self.selected_entry() {
-            self.positions
-                .insert(self.current_dir.clone(), entry.name().to_os_string());
-
-            if self.positions.len() > MAX_SAVED_POSITIONS
-                && let Some(key) = self.positions.keys().next().cloned()
-            {
-                self.positions.remove(&key);
-            }
+            let name = entry.name().to_os_string();
+            make_room_for(&mut self.positions, &self.current_dir, MAX_SAVED_POSITIONS);
+            self.positions.insert(self.current_dir.clone(), name);
         }
     }
 
@@ -338,14 +333,9 @@ impl NavState {
         if self.active_filter.is_empty() {
             self.filters.remove(&self.current_dir);
         } else {
+            make_room_for(&mut self.filters, &self.current_dir, MAX_SAVED_FILTERS);
             self.filters
                 .insert(self.current_dir.clone(), self.active_filter.clone());
-
-            if self.filters.len() > MAX_SAVED_FILTERS
-                && let Some(key) = self.filters.keys().next().cloned()
-            {
-                self.filters.remove(&key);
-            }
         }
     }
 
@@ -388,6 +378,16 @@ impl NavState {
         self.shown_indices
             .iter()
             .filter_map(|&i| self.entries.get(i))
+    }
+}
+
+/// Frees a slot for a new key once the map holds cap entries.
+fn make_room_for<V>(map: &mut HashMap<PathBuf, V>, key: &Path, cap: usize) {
+    if map.len() >= cap
+        && !map.contains_key(key)
+        && let Some(evict) = map.keys().next().cloned()
+    {
+        map.remove(&evict);
     }
 }
 
