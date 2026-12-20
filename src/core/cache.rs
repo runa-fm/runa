@@ -15,7 +15,7 @@ use crate::core::{
 use crate::utils::text::StrBuffer;
 
 /// Most listings kept.
-const DIR_CACHE_CAP: usize = 30;
+const DIR_CACHE_CAP: usize = 100;
 
 /// Max dir cached size
 const DIR_CACHE_MAX_ENTRIES: usize = 200_000;
@@ -66,18 +66,20 @@ impl DirCacheInner {
             .any(|(p, at)| &**p == path && *at >= read_at)
     }
 
-    fn make_room(&mut self, key: &DirCacheKey, incoming: usize) {
+    /// Evicts the oldest listing until incoming fits.
+    /// The incoming key must be removed by the caller.
+    fn make_room(&mut self, incoming: usize) {
         loop {
             let mut count = 0;
             let mut total = incoming;
-            let mut oldest: Option<(Instant, DirCacheKey)> = None;
+            let mut oldest: Option<(Instant, &DirCacheKey)> = None;
 
-            for (k, v) in self.entries.iter().filter(|(k, _)| *k != key) {
+            for (k, v) in &self.entries {
                 count += 1;
                 total += v.entries.len();
 
-                if oldest.as_ref().is_none_or(|(at, _)| v.read_at < *at) {
-                    oldest = Some((v.read_at, k.clone()));
+                if oldest.is_none_or(|(at, _)| v.read_at < at) {
+                    oldest = Some((v.read_at, k));
                 }
             }
 
@@ -89,7 +91,16 @@ impl DirCacheInner {
                 return;
             };
 
-            self.entries.remove(&evict);
+            let evict = evict.clone();
+            let Some(removed) = self.entries.remove(&evict) else {
+                return;
+            };
+
+            // Counts after eviction. If one was enough, skip the rescan.
+            if count - 1 < DIR_CACHE_CAP && total - removed.entries().len() <= DIR_CACHE_MAX_ENTRIES
+            {
+                return;
+            }
         }
     }
 }
@@ -149,7 +160,8 @@ impl DirCache {
             return;
         }
 
-        inner.make_room(&key, entries.len());
+        inner.entries.remove(&key);
+        inner.make_room(entries.len());
         inner.entries.insert(
             key,
             Arc::new(CachedDir {

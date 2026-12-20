@@ -2,6 +2,17 @@
 
 All the changes made to runa are documented here.
 
+## [0.16.4] - 2026-12-20
+
+### Changed
+- **Directory cache**:
+    - Increased listing cap from 30 to 100.
+    - Improved caching performance by removing redundant cache rescans and per-entry path comparisons.
+
+
+---
+
+
 ## [0.16.3] - 2026-12-20
 
 #### Preview, command runner, and cache fixes with snappier UI updates.
