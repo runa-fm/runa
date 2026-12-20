@@ -15,7 +15,6 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
-use dashmap::DashMap;
 use humansize::{self, DECIMAL};
 use jiff::{SignedDuration, Timestamp, fmt, tz::TimeZone};
 
@@ -34,23 +33,14 @@ pub(crate) struct CachedMetaKey {
     pub(crate) accessed: Option<SystemTime>,
 }
 
-pub(crate) fn get_or_update_cached_meta(
-    path: &Path,
-    cache: &DashMap<PathBuf, CachedMetaKey>,
-) -> Option<CachedMetaKey> {
-    if let Some(c) = cache.get(path) {
-        return Some(*c);
-    }
-
+pub(crate) fn read_sort_metadata(path: &Path) -> CachedMetaKey {
     let md = fs::symlink_metadata(path).ok();
-    let c = CachedMetaKey {
+    CachedMetaKey {
         size: md.as_ref().filter(|m| m.is_file()).map(|m| m.len()),
         modified: md.as_ref().and_then(|m| m.modified().ok()),
         created: md.as_ref().and_then(|m| m.created().ok()),
         accessed: md.as_ref().and_then(|m| m.accessed().ok()),
-    };
-    cache.insert(path.to_path_buf(), c);
-    Some(c)
+    }
 }
 
 /// Enumerator for the filye types which are then shown inside [FileMetadata]

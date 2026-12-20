@@ -3,12 +3,10 @@
 //! Caches an Arc slice of FileEntry and the sort_column needed
 //! to share entry states between panes.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-
-use dashmap::{DashMap, mapref::entry::Entry};
 
 use crate::core::{
     FileEntry,
@@ -56,16 +54,57 @@ impl CachedDir {
     }
 }
 
+struct DirCacheInner {
+    entries: HashMap<DirCacheKey, Arc<CachedDir>>,
+    invalidated: VecDeque<(Arc<Path>, Instant)>,
+}
+
+impl DirCacheInner {
+    fn is_invalidated(&self, path: &Path, read_at: Instant) -> bool {
+        self.invalidated
+            .iter()
+            .any(|(p, at)| &**p == path && *at >= read_at)
+    }
+
+    fn make_room(&mut self, key: &DirCacheKey, incoming: usize) {
+        loop {
+            let mut count = 0;
+            let mut total = incoming;
+            let mut oldest: Option<(Instant, DirCacheKey)> = None;
+
+            for (k, v) in self.entries.iter().filter(|(k, _)| *k != key) {
+                count += 1;
+                total += v.entries.len();
+
+                if oldest.as_ref().is_none_or(|(at, _)| v.read_at < *at) {
+                    oldest = Some((v.read_at, k.clone()));
+                }
+            }
+
+            if count < DIR_CACHE_CAP && total <= DIR_CACHE_MAX_ENTRIES {
+                return;
+            }
+
+            let Some((_, evict)) = oldest else {
+                return;
+            };
+
+            self.entries.remove(&evict);
+        }
+    }
+}
+
 pub(crate) struct DirCache {
-    inner: DashMap<DirCacheKey, Arc<CachedDir>>,
-    invalidated: Mutex<VecDeque<(Arc<Path>, Instant)>>,
+    inner: Mutex<DirCacheInner>,
 }
 
 impl DirCache {
     pub(crate) fn new() -> Self {
         Self {
-            inner: DashMap::new(),
-            invalidated: Mutex::new(VecDeque::with_capacity(INVALIDATION_MEMORY)),
+            inner: Mutex::new(DirCacheInner {
+                entries: HashMap::with_capacity(DIR_CACHE_CAP),
+                invalidated: VecDeque::with_capacity(INVALIDATION_MEMORY),
+            }),
         }
     }
 
@@ -76,7 +115,8 @@ impl DirCache {
         list_options: &DirListOptions,
     ) -> Option<Arc<CachedDir>> {
         let key = DirCacheKey::new(path, sort, list_options);
-        self.inner.get(&key).map(|v| Arc::clone(v.value()))
+        let inner = self.inner.lock().ok()?;
+        inner.entries.get(&key).map(Arc::clone)
     }
 
     pub(crate) fn insert_if_newer(
@@ -92,88 +132,48 @@ impl DirCache {
             return;
         }
 
-        let Ok(invalidated) = self.invalidated.lock() else {
+        let Ok(mut inner) = self.inner.lock() else {
             return;
         };
-        if Self::is_invalidated(&invalidated, path, read_at) {
+
+        if inner.is_invalidated(path, read_at) {
             return;
         }
 
         let key = DirCacheKey::new(path, sort, list_options);
-        if self
-            .inner
+        if inner
+            .entries
             .get(&key)
             .is_some_and(|existing| read_at < existing.read_at)
         {
             return;
         }
 
-        self.make_room(&key, entries.len());
-
-        let new_value = Arc::new(CachedDir {
-            entries,
-            sort_column,
-            read_at,
-        });
-        match self.inner.entry(key) {
-            Entry::Occupied(mut occ) => {
-                if read_at >= occ.get().read_at {
-                    occ.insert(new_value);
-                }
-            }
-            Entry::Vacant(vac) => {
-                vac.insert(new_value);
-            }
-        }
-        drop(invalidated);
+        inner.make_room(&key, entries.len());
+        inner.entries.insert(
+            key,
+            Arc::new(CachedDir {
+                entries,
+                sort_column,
+                read_at,
+            }),
+        );
     }
 
     pub(crate) fn invalidate_path(&self, path: &Path) {
-        let Ok(mut invalidated) = self.invalidated.lock() else {
-            self.inner.retain(|key, _| &*key.path != path);
+        let Ok(mut inner) = self.inner.lock() else {
             return;
         };
-        invalidated.retain(|(p, _)| &**p != path);
-        if invalidated.len() >= INVALIDATION_MEMORY {
-            invalidated.pop_front();
+
+        inner.invalidated.retain(|(p, _)| &**p != path);
+        if inner.invalidated.len() >= INVALIDATION_MEMORY {
+            inner.invalidated.pop_front();
         }
-        invalidated.push_back((Arc::from(path), Instant::now()));
-        self.inner.retain(|key, _| &*key.path != path);
-    }
 
-    fn is_invalidated(
-        invalidated: &VecDeque<(Arc<Path>, Instant)>,
-        path: &Path,
-        read_at: Instant,
-    ) -> bool {
-        invalidated
-            .iter()
-            .any(|(p, at)| &**p == path && *at >= read_at)
-    }
-
-    fn make_room(&self, key: &DirCacheKey, incoming: usize) {
-        loop {
-            let mut count = 0;
-            let mut total = incoming;
-            let mut oldest: Option<(Instant, DirCacheKey)> = None;
-
-            for item in self.inner.iter().filter(|item| item.key() != key) {
-                count += 1;
-                total += item.value().entries.len();
-                let read_at = item.value().read_at;
-                if oldest.as_ref().is_none_or(|(at, _)| read_at < *at) {
-                    oldest = Some((read_at, item.key().clone()));
-                }
-            }
-
-            if count < DIR_CACHE_CAP && total <= DIR_CACHE_MAX_ENTRIES {
-                return;
-            }
-            let Some((_, evict)) = oldest else {
-                return;
-            };
-            self.inner.remove(&evict);
-        }
+        inner
+            .invalidated
+            .push_back((Arc::from(path), Instant::now()));
+        inner.entries.retain(|key, _| &*key.path != path);
     }
 }
 
@@ -247,7 +247,15 @@ mod tests {
             );
         }
 
-        let total: usize = cache.inner.iter().map(|e| e.value().entries.len()).sum();
+        let total: usize = cache
+            .inner
+            .lock()
+            .unwrap()
+            .entries
+            .values()
+            .map(|e| e.entries.len())
+            .sum();
+
         assert!(total <= DIR_CACHE_MAX_ENTRIES);
         let newest = Path::new(&paths[4]);
         assert!(cache.get(newest, SortConfig::default(), &opts()).is_some());
@@ -288,6 +296,6 @@ mod tests {
                 Instant::now(),
             );
         }
-        assert_eq!(cache.inner.len(), DIR_CACHE_CAP);
+        assert_eq!(cache.inner.lock().unwrap().entries.len(), DIR_CACHE_CAP);
     }
 }

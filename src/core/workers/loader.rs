@@ -7,7 +7,6 @@ use std::thread;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
-use dashmap::DashMap;
 
 use crate::core::{
     cache::DirCache,
@@ -38,11 +37,10 @@ pub(super) fn start(
             let read_at = Instant::now();
             match fm::browse_dir(&path) {
                 Ok(mut entries) => {
-                    let meta_cache = DashMap::with_capacity(entries.len());
                     let listing = Listing::new(list.clone(), sort_config, always_show);
                     listing.filter_entries(&mut entries);
                     let sort_column =
-                        listing.sort_entries(&path, &mut entries, &sort_date_format, &meta_cache);
+                        listing.sort_entries(&path, &mut entries, &sort_date_format, None);
 
                     let entries_arc: Arc<[FileEntry]> = Arc::from(entries);
                     let sort_column_arc: Option<Arc<StrBuffer>> =

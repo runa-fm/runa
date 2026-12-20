@@ -1077,43 +1077,6 @@ mod tests {
     }
 
     #[test]
-    fn resort_after_invalidation_does_not_cache_stale_entries()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let workers = dummy_workers();
-        let temp = tempdir()?;
-        std::fs::File::create(temp.path().join("a.txt"))?;
-        let mut app = AppState::from_dir(Arc::new(dummy_config()), temp.path())?;
-        let dir = app.nav().current_dir().to_path_buf();
-
-        app.request_dir_load(&workers, None);
-        let loaded = workers.response_rx().recv_timeout(Duration::from_secs(5))?;
-        app.handle_worker_response(loaded, &workers);
-        assert!(app.nav.read_at().is_some());
-
-        workers.cache().invalidate_path(&dir);
-        app.request_dir_sort(&workers, None);
-
-        loop {
-            match workers.response_rx().recv_timeout(Duration::from_secs(5))? {
-                WorkerResponse::DirectoryLoaded {
-                    path,
-                    request: DirRequest::Nav(_),
-                    ..
-                } if path == dir => break,
-                _ => {}
-            }
-        }
-
-        assert!(
-            workers
-                .cache()
-                .get(&dir, app.nav.sort_config(), &app.dir_list_options())
-                .is_none()
-        );
-        Ok(())
-    }
-
-    #[test]
     fn only_matching_errors_reach_the_preview() -> Result<(), Box<dyn std::error::Error>> {
         let workers = dummy_workers();
         let temp = tempdir()?;

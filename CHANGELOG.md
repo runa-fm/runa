@@ -6,6 +6,9 @@ All the changes made to runa are documented here.
 
 ### Fixed
 - **Directory cache**: Directory listings are now correctly removed from `DirCache`.
+- **Previews**:
+    - `bat` preview no longer loads entire files with very long lines into memory.
+    - `bat` is now correctly stopped and cleaned up of any leftover processes.
 - **Commands**:
     - Fixed an issue where a stuck background command process could not closed resulting in the thread wating for `runa` to close.
     - Preview commands now start their own process group which is then stopped when the preview is done.
@@ -17,6 +20,7 @@ All the changes made to runa are documented here.
     - Updated dev dependency `rand` to `0.10.5`
     - Ran `cargo update`
     - Updated `codeql-action` github action to `4.39.5`
+    - Removed `DashMap` in favour of `Mutex` + `HashMap`
 
 
 ---

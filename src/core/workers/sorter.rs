@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::thread;
 
 use crossbeam_channel::{Receiver, Sender};
-use dashmap::DashMap;
 
 use crate::core::{
     FileEntry, Listing,
@@ -36,12 +35,11 @@ pub(super) fn start(
         }) = task_rx.recv()
         {
             let mut entries_vec = entries.to_vec();
-            let meta_cache = DashMap::with_capacity(entries.len());
 
             let listing = Listing::new(list.clone(), sort_config, always_show);
             listing.filter_entries(&mut entries_vec);
             let sort_column =
-                listing.sort_entries(&path, &mut entries_vec, &sort_date_format, &meta_cache);
+                listing.sort_entries(&path, &mut entries_vec, &sort_date_format, None);
 
             let entries_arc: Arc<[FileEntry]> = Arc::from(entries_vec);
             let sort_column_arc: Option<Arc<StrBuffer>> =

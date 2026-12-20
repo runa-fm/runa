@@ -4,22 +4,19 @@
 //! The worker builds a [Listing] per request and applies it to the entries they read.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dashmap::DashMap;
 use jiff::Timestamp;
 
 use crate::core::{
     FileEntry,
     metadata::{self, CachedMetaKey, TimeFormatCtx, format_file_size, format_file_time},
 };
-
-/// CachedMetaKey limit to prevent memory growth during sorting by metadata.
-const HARD_SORT_CACHE_LIMIT: usize = 40_000;
 
 /// Sort enum for metadata sorting.
 #[derive(Clone, Copy)]
@@ -30,7 +27,7 @@ enum MetadataSortField {
     Accessed,
 }
 
-type MetaCache = DashMap<PathBuf, CachedMetaKey>;
+type MetaCache = HashMap<PathBuf, CachedMetaKey>;
 
 /// Directory listing options for filtering and sorting.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -168,7 +165,7 @@ impl Listing {
         directory_path: &Path,
         entries: &mut Vec<FileEntry>,
         sort_date_format: &str,
-        cache: &MetaCache,
+        cache: Option<&MetaCache>,
     ) -> Option<Vec<Arc<str>>> {
         match self.sort_config.mode() {
             SortMode::Name => {
@@ -322,7 +319,7 @@ impl Listing {
         entries: &mut Vec<FileEntry>,
         metadata_sort_field: MetadataSortField,
         sort_date_format: &str,
-        cache: &MetaCache,
+        cache: Option<&MetaCache>,
     ) -> Vec<Arc<str>> {
         let now = Timestamp::now();
         let ctx = TimeFormatCtx::new(sort_date_format, now);
@@ -332,44 +329,39 @@ impl Listing {
 
         let mut path_buffer = directory_path.to_path_buf();
 
-        if cache.len() > HARD_SORT_CACHE_LIMIT {
-            cache.clear();
-        }
-
         for (index, file_entry) in entries.iter().enumerate() {
             let priority = self.prio_for_entry(file_entry);
 
             path_buffer.push(file_entry.name());
 
-            if let Some(cached) = metadata::get_or_update_cached_meta(&path_buffer, cache) {
-                let (key, display) = match metadata_sort_field {
-                    MetadataSortField::Size => {
-                        let val = cached.size.unwrap_or(0);
-                        (
-                            val as u128,
-                            format_file_size(cached.size, file_entry.is_dir()),
-                        )
-                    }
-                    MetadataSortField::Modified => (
-                        system_time_to_key(cached.modified),
-                        format_file_time(cached.modified, &ctx),
-                    ),
-                    MetadataSortField::Created => (
-                        system_time_to_key(cached.created),
-                        format_file_time(cached.created, &ctx),
-                    ),
-                    MetadataSortField::Accessed => (
-                        system_time_to_key(cached.accessed),
-                        format_file_time(cached.accessed, &ctx),
-                    ),
-                };
+            let cached = cache
+                .and_then(|c| c.get(&path_buffer).copied())
+                .unwrap_or_else(|| metadata::read_sort_metadata(&path_buffer));
 
-                keys.push((priority, key, index));
-                column.push(Arc::from(display));
-            } else {
-                keys.push((priority, 0, index));
-                column.push(Arc::from("-"));
-            }
+            let (key, display) = match metadata_sort_field {
+                MetadataSortField::Size => {
+                    let val = cached.size.unwrap_or(0);
+                    (
+                        val as u128,
+                        format_file_size(cached.size, file_entry.is_dir()),
+                    )
+                }
+                MetadataSortField::Modified => (
+                    system_time_to_key(cached.modified),
+                    format_file_time(cached.modified, &ctx),
+                ),
+                MetadataSortField::Created => (
+                    system_time_to_key(cached.created),
+                    format_file_time(cached.created, &ctx),
+                ),
+                MetadataSortField::Accessed => (
+                    system_time_to_key(cached.accessed),
+                    format_file_time(cached.accessed, &ctx),
+                ),
+            };
+
+            keys.push((priority, key, index));
+            column.push(Arc::from(display));
 
             path_buffer.pop();
         }
@@ -619,8 +611,6 @@ mod tests {
         let entry3 = FileEntry::new(OsString::from("FileC.txt"), 0, None);
         let mut entries = vec![entry1.clone(), entry2.clone(), entry3.clone()];
 
-        let meta_cache = DashMap::new();
-
         let fmt = Listing::new(
             DirListOptions {
                 dirs_first: false,
@@ -632,7 +622,7 @@ mod tests {
             (SortMode::Name, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", None);
         let names: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(names, vec!["FileC.txt", "fileA.txt", "fileB.txt"]);
 
@@ -648,7 +638,7 @@ mod tests {
             (SortMode::Name, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt_ci.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt_ci.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", None);
         let names_ci: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(names_ci, vec!["fileA.txt", "fileB.txt", "FileC.txt"]);
         Ok(())
@@ -667,8 +657,6 @@ mod tests {
             entry4.clone(),
         ];
 
-        let meta_cache = DashMap::new();
-
         let fmt = Listing::new(
             DirListOptions {
                 dirs_first: false,
@@ -680,7 +668,7 @@ mod tests {
             (SortMode::Extension, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", None);
         let names: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(
             names,
@@ -699,7 +687,7 @@ mod tests {
             (SortMode::Extension, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt_ci.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt_ci.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", None);
         let names_ci: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(
             names_ci,
@@ -715,8 +703,6 @@ mod tests {
         let entry3 = FileEntry::new(OsString::from("File1.txt"), 0, None);
         let mut entries = vec![entry1.clone(), entry2.clone(), entry3.clone()];
 
-        let meta_cache = DashMap::new();
-
         let fmt = Listing::new(
             DirListOptions {
                 dirs_first: false,
@@ -728,7 +714,7 @@ mod tests {
             (SortMode::Natural, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", None);
         let names: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(names, vec!["File1.txt", "file2.txt", "file10.txt"]);
 
@@ -744,7 +730,7 @@ mod tests {
             (SortMode::Natural, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt_ci.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt_ci.sort_entries(Path::new(""), &mut entries, "%b %e %H:%M", None);
         let names_ci: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(names_ci, vec!["File1.txt", "file2.txt", "file10.txt"]);
         Ok(())
@@ -756,8 +742,6 @@ mod tests {
         let path1 = temp_dir.path().join("small.txt");
         let path2 = temp_dir.path().join("medium.txt");
         let path3 = temp_dir.path().join("large.txt");
-
-        let meta_cache = DashMap::new();
 
         File::create(&path1)?.write_all(b"small")?;
         File::create(&path2)?.write_all(b"medium content")?;
@@ -775,7 +759,7 @@ mod tests {
             (SortMode::Size, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt.sort_entries(temp_dir.path(), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt.sort_entries(temp_dir.path(), &mut entries, "%b %e %H:%M", None);
         let names: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(names, vec!["small.txt", "medium.txt", "large.txt"]);
         Ok(())
@@ -787,8 +771,6 @@ mod tests {
         let path1 = temp_dir.path().join("old.txt");
         let path2 = temp_dir.path().join("newer.txt");
         let path3 = temp_dir.path().join("newest.txt");
-
-        let meta_cache = DashMap::new();
 
         File::create(&path1)?.write_all(b"old")?;
         set_mtime(&path1, 1000)?;
@@ -809,7 +791,7 @@ mod tests {
             (SortMode::Modified, SortOrder::Ascending).into(),
             Arc::new(HashSet::new()),
         );
-        fmt.sort_entries(temp_dir.path(), &mut entries, "%b %e %H:%M", &meta_cache);
+        fmt.sort_entries(temp_dir.path(), &mut entries, "%b %e %H:%M", None);
         let names: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(names, vec!["old.txt", "newer.txt", "newest.txt"]);
         Ok(())
@@ -820,8 +802,6 @@ mod tests {
         let temp_dir = tempdir()?;
         let dir_path = temp_dir.path().join("aaa_old_dir");
         let file_path = temp_dir.path().join("bbb_new_file.txt");
-
-        let meta_cache = DashMap::new();
 
         std::fs::create_dir(&dir_path)?;
         set_mtime(&dir_path, 1000)?;
@@ -843,15 +823,11 @@ mod tests {
             Arc::new(HashSet::new()),
         );
 
-        fmt.sort_entries(temp_dir.path(), &mut entries, "%b %e %H:%M", &meta_cache);
+        let column = fmt.sort_entries(temp_dir.path(), &mut entries, "%b %e %H:%M", None);
 
         let names: Vec<_> = entries.iter().map(|e| e.name_str()).collect();
         assert_eq!(names, vec!["aaa_old_dir", "bbb_new_file.txt"]);
-
-        assert!(
-            !meta_cache.is_empty(),
-            "Metadata cache should not be empty after sorting"
-        );
+        assert_eq!(column.map(|c| c.len()), Some(2));
 
         Ok(())
     }

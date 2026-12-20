@@ -9,14 +9,12 @@
 //!
 //! Nothing in here writes to disk.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
-
-use dashmap::DashMap;
 
 use crate::app::AppState;
 use crate::config::{Config, display::PreviewOptions};
@@ -91,13 +89,13 @@ fn build_entries(names: Names) -> Vec<FileEntry> {
 
 /// Creates metadata for the generated entries, keyed like sort_entries looks it up.
 /// Metadata sorts then never touch the disk.
-fn synthetic_metadata(entries: &[FileEntry]) -> DashMap<PathBuf, CachedMetaKey> {
+fn synthetic_metadata(entries: &[FileEntry]) -> HashMap<PathBuf, CachedMetaKey> {
     const START: u64 = 1_420_070_400; // 2015-01-01
     const SPAN: u64 = 6 * 365 * 24 * 60 * 60;
 
     let mut rng = Lcg::new();
     let mut time = || Some(UNIX_EPOCH + Duration::from_secs(START + rng.next() as u64 % SPAN));
-    let cache = DashMap::with_capacity(entries.len());
+    let mut cache = HashMap::with_capacity(entries.len());
     for entry in entries {
         let key = CachedMetaKey {
             size: (!entry.is_dir()).then(|| entry.name_str().len() as u64 * 4_099),
@@ -176,7 +174,7 @@ impl EntryFixture {
 pub struct SortFixture {
     listing: Listing,
     entries: Vec<FileEntry>,
-    metadata: DashMap<PathBuf, CachedMetaKey>,
+    metadata: HashMap<PathBuf, CachedMetaKey>,
 }
 
 impl SortFixture {
@@ -198,7 +196,7 @@ impl SortFixture {
             Path::new(SYNTHETIC_DIR),
             &mut input.0,
             DATE_FORMAT,
-            &self.metadata,
+            Some(&self.metadata),
         );
         input.0.len() + column.map_or(0, |c| c.len())
     }
@@ -329,11 +327,10 @@ impl LoadFixture {
         let Ok(mut entries) = fm::browse_dir(&self.dir) else {
             return Entries(Vec::new());
         };
-        let metadata = DashMap::with_capacity(entries.len());
         self.listing.filter_entries(&mut entries);
         let _ = self
             .listing
-            .sort_entries(&self.dir, &mut entries, DATE_FORMAT, &metadata);
+            .sort_entries(&self.dir, &mut entries, DATE_FORMAT, None);
         Entries(entries)
     }
 }
