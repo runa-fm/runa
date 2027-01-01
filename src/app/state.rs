@@ -31,7 +31,7 @@ use crate::config::{Config, commands, display::PreviewMethod};
 use crate::core::{
     listing::{DirListOptions, SortConfig},
     metadata::{FileMetadataCache, MetadataNeeds},
-    preview::PreviewMode,
+    preview::{ImageArea, PreviewMode, RenderedImage},
     workers::{
         DirRequest, FindCommand, LoadDirTask, MetadataTask, PreviewTask, SortDirTask,
         WorkerResponse, Workers,
@@ -63,6 +63,7 @@ pub(crate) struct LayoutMetrics {
     pub(crate) main_width: usize,
     pub(crate) preview_width: usize,
     pub(crate) preview_height: usize,
+    pub(crate) preview_area: Option<ImageArea>,
 }
 
 impl Default for LayoutMetrics {
@@ -72,6 +73,7 @@ impl Default for LayoutMetrics {
             main_width: 40,
             preview_width: 40,
             preview_height: 50,
+            preview_area: None,
         }
     }
 }
@@ -263,15 +265,40 @@ impl AppState {
         [Some(current), current.parent(), preview]
     }
 
+    pub(crate) fn preview_area(&self) -> Option<ImageArea> {
+        self.metrics.preview_area
+    }
+
+    pub(crate) fn preview_image(&self) -> Option<&RenderedImage> {
+        if !self.config.display().preview()
+            || self.is_trash()
+            || self.overlays.top().is_some()
+            || matches!(self.actions.mode(), ActionMode::Input { .. })
+        {
+            return None;
+        }
+
+        match self.preview.data() {
+            PreviewData::Image(image) => Some(image),
+            _ => None,
+        }
+    }
+
     /// Metrics updater for LayoutMetrics to request_preview new preview after old metrics
     pub(crate) fn update_layout_metrics(&mut self, workers: &Workers, metrics: LayoutMetrics) {
         let old_width = self.metrics.preview_width;
         let old_height = self.metrics.preview_height;
+        let old_area = self.metrics.preview_area;
 
         self.metrics = metrics;
 
-        if old_width != self.metrics.preview_width || old_height != self.metrics.preview_height {
-            if self.preview.data().is_empty() {
+        if old_width != self.metrics.preview_width
+            || old_height != self.metrics.preview_height
+            || old_area != self.metrics.preview_area
+        {
+            if old_area.is_none() && self.metrics.preview_area.is_some() {
+                self.request_preview_force(workers);
+            } else if self.preview.data().is_empty() {
                 self.request_preview(workers);
             } else {
                 self.preview.mark_pending();
@@ -824,6 +851,7 @@ impl AppState {
             if !force
                 && self.preview.loaded_path() == Some(path.as_path())
                 && !self.preview.data().is_empty()
+                && self.preview.matches_image_area(self.metrics.preview_area)
                 && (self.preview.in_flight()
                     || !self.preview.needs_load(self.metrics.preview_height))
             {
@@ -913,25 +941,19 @@ impl AppState {
                 };
                 let (scroll, max_lines) = self.preview.load_window(self.metrics.preview_height);
 
-                if workers
-                    .preview_file_tx()
-                    .try_send(PreviewTask {
-                        path,
-                        max_lines,
-                        pane_width: self.metrics.preview_width,
-                        tab_width,
-                        scroll,
-                        preview_mode,
-                        request_id,
-                        tab_id: self.tab_id(),
-                    })
-                    .is_ok()
-                {
-                    self.preview_request_time.touch();
-                    self.preview.set_in_flight();
-                } else {
-                    self.preview.mark_pending();
-                }
+                workers.send_preview_file(PreviewTask {
+                    path,
+                    max_lines,
+                    pane_width: self.metrics.preview_width,
+                    tab_width,
+                    scroll,
+                    preview_mode,
+                    image_area: self.metrics.preview_area,
+                    request_id,
+                    tab_id: self.tab_id(),
+                });
+                self.preview_request_time.touch();
+                self.preview.set_in_flight();
             }
         } else {
             self.preview.clear();

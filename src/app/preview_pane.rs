@@ -12,7 +12,7 @@ use ratatui::text::Text;
 use crate::app::actions::ScrollState;
 use crate::core::{
     FileEntry,
-    preview::{PreviewLines, TreeRow},
+    preview::{ImageArea, PreviewLines, RenderedImage, TreeRow},
 };
 use crate::utils::{ansi, text::StrBuffer, timings};
 
@@ -30,6 +30,7 @@ pub(crate) enum PreviewData {
     },
     File(Text<'static>),
     Tree(Vec<TreeRow>),
+    Image(RenderedImage),
     Empty,
 }
 
@@ -63,6 +64,13 @@ impl PreviewState {
 
     pub(crate) fn loaded_path(&self) -> Option<&Path> {
         self.loaded_path.as_deref()
+    }
+
+    pub(crate) fn matches_image_area(&self, area: Option<ImageArea>) -> bool {
+        match &self.data {
+            PreviewData::Image(image) => Some(image.area()) == area,
+            _ => true,
+        }
     }
 
     // Setters / mutators
@@ -128,6 +136,7 @@ impl PreviewState {
                     let len = rows.len();
                     (PreviewData::Tree(rows), len)
                 }
+                PreviewLines::Image(image) => (PreviewData::Image(image), 0),
             };
             let total_lines = loaded_scroll + len;
             self.data = data;
@@ -225,7 +234,9 @@ impl PreviewState {
         let len = match &self.data {
             PreviewData::File(text) => text.lines.len(),
             PreviewData::Tree(rows) => rows.len(),
-            PreviewData::Directory { .. } | PreviewData::Empty => return false,
+            PreviewData::Directory { .. } | PreviewData::Image(_) | PreviewData::Empty => {
+                return false;
+            }
         };
 
         let offset = self.scroll.offset();
@@ -245,7 +256,7 @@ impl PreviewState {
             PreviewData::File(text) => skip.min(text.lines.len().saturating_sub(1)),
             PreviewData::Tree(rows) => skip.min(rows.len().saturating_sub(1)),
             PreviewData::Directory { .. } => self.scroll.offset(),
-            PreviewData::Empty => 0,
+            PreviewData::Image(_) | PreviewData::Empty => 0,
         }
     }
 
@@ -264,7 +275,7 @@ impl PreviewState {
             PreviewData::Tree(rows) => {
                 rows.drain(..skip);
             }
-            PreviewData::Directory { .. } | PreviewData::Empty => {}
+            PreviewData::Directory { .. } | PreviewData::Image(_) | PreviewData::Empty => {}
         }
     }
 }
@@ -295,6 +306,7 @@ impl PreviewData {
             PreviewData::Directory { entries, .. } => entries.is_empty(),
             PreviewData::File(text) => text.lines.is_empty(),
             PreviewData::Tree(rows) => rows.is_empty(),
+            PreviewData::Image(_) => false,
             PreviewData::Empty => true,
         }
     }

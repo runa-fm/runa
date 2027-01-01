@@ -40,6 +40,7 @@ harness = false
 bench = false
 
 [dependencies]
+cfi = "0.1.1"
 crossbeam-channel = "0.5.17"
 fuzzy-matcher = "0.3.7"
 humansize = "2.1.3"

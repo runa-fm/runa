@@ -20,7 +20,7 @@ use crate::app::{
     actions::{ActionMode, InputMode},
     overlay_stack::Overlay,
 };
-use crate::core::workers::FileOpCounts;
+use crate::core::{preview::ImageArea, workers::FileOpCounts};
 use crate::ui::{
     panes::{self, PaneContext, PaneStyles},
     widgets,
@@ -458,7 +458,9 @@ fn calculate_layout_metrics(
         && let Some(preview_area) = preview_area
     {
         let block = Block::default().borders(widgets::pane_borders(app));
-        metrics.preview_height = block.inner(preview_area).height as usize;
+        let inner = block.inner(preview_area);
+        metrics.preview_height = inner.height as usize;
+        metrics.preview_area = Some(ImageArea::new(inner.x, inner.y, inner.width, inner.height));
     }
     metrics
 }

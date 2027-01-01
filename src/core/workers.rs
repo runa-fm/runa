@@ -28,7 +28,7 @@ pub(crate) use task::*;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, unbounded};
@@ -47,7 +47,9 @@ pub(crate) struct Workers {
     parent_queue: Receiver<LoadDirTask>,
 
     preview_dir_tx: Sender<LoadDirTask>,
+
     preview_file_tx: Sender<PreviewTask>,
+    preview_file_queue: Receiver<PreviewTask>,
 
     sort_tx: Sender<SortDirTask>,
     sort_queue: Receiver<SortDirTask>,
@@ -64,6 +66,7 @@ pub(crate) struct Workers {
     response_rx: Receiver<WorkerResponse>,
 
     active_fileops: Arc<AtomicUsize>,
+    terminal_resized: Arc<AtomicBool>,
     cache: Arc<DirCache>,
 }
 
@@ -95,6 +98,7 @@ impl Workers {
     pub(crate) fn spawn() -> Self {
         let cache = Arc::new(DirCache::new());
         let active_fileops = Arc::new(AtomicUsize::new(0));
+        let terminal_resized = Arc::new(AtomicBool::new(false));
 
         let (nav_tx, nav_rx) = bounded::<LoadDirTask>(1);
         let (parent_tx, parent_rx) = bounded::<LoadDirTask>(1);
@@ -113,6 +117,7 @@ impl Workers {
         let (res_tx, response_rx) = unbounded::<WorkerResponse>();
 
         let nav_queue = nav_rx.clone();
+        let preview_file_queue = preview_file_rx.clone();
         let parent_queue = parent_rx.clone();
         let sort_queue = sort_rx.clone();
 
@@ -121,7 +126,12 @@ impl Workers {
         loader::start(preview_dir_rx, res_tx.clone(), Arc::clone(&cache));
 
         sorter::start(sort_rx, res_tx.clone(), Arc::clone(&cache));
-        previewer::start(preview_file_rx, res_tx.clone());
+        previewer::start(
+            preview_file_rx,
+            res_tx.clone(),
+            Arc::clone(&terminal_resized),
+        );
+
         metadata_reader::start(metadata_rx, res_tx.clone());
         finder::start(find_rx, res_tx.clone());
         fileop::start(fileop_rx, res_tx.clone(), Arc::clone(&active_fileops));
@@ -137,6 +147,7 @@ impl Workers {
             sort_tx,
             sort_queue,
             preview_file_tx,
+            preview_file_queue,
             metadata_tx,
             find_tx,
             fileop_tx,
@@ -144,13 +155,13 @@ impl Workers {
             watch_cmd_tx,
             response_rx,
             active_fileops,
+            terminal_resized,
             cache,
         }
     }
 
     crate::getters! {
         preview_dir_tx: &Sender<LoadDirTask>,
-        preview_file_tx: &Sender<PreviewTask>,
         metadata_tx: &Sender<MetadataTask>,
         fileop_tx: &Sender<FileOperation>,
         response_rx: &Receiver<WorkerResponse>,
@@ -170,6 +181,10 @@ impl Workers {
 
     pub(crate) fn send_nav(&self, task: LoadDirTask) {
         send_newest(&self.nav_tx, &self.nav_queue, task);
+    }
+
+    pub(crate) fn send_preview_file(&self, task: PreviewTask) {
+        send_newest(&self.preview_file_tx, &self.preview_file_queue, task);
     }
 
     pub(crate) fn send_parent(&self, task: LoadDirTask) {
@@ -194,6 +209,10 @@ impl Workers {
 
     pub(crate) fn retarget_watch(&self, dirs: Vec<PathBuf>) {
         let _ = self.watch_cmd_tx.send(WatchCommand::Retarget(dirs));
+    }
+
+    pub(crate) fn mark_terminal_resized(&self) {
+        self.terminal_resized.store(true, Ordering::Relaxed);
     }
 }
 

@@ -2,15 +2,23 @@
 //!
 //! This module holds the implementation of the preview worker thread.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use crossbeam_channel::{Receiver, Sender};
 
-use crate::core::preview;
+use crate::core::preview::{self, PreviewLines};
 use crate::core::workers::{PreviewTask, WorkerResponse};
 
-pub(super) fn start(task_rx: Receiver<PreviewTask>, res_tx: Sender<WorkerResponse>) {
+pub(super) fn start(
+    task_rx: Receiver<PreviewTask>,
+    res_tx: Sender<WorkerResponse>,
+    terminal_resized: Arc<AtomicBool>,
+) {
     thread::spawn(move || {
+        let mut term = cfi::Terminal::from_env();
+
         while let Ok(PreviewTask {
             path,
             max_lines,
@@ -18,18 +26,30 @@ pub(super) fn start(task_rx: Receiver<PreviewTask>, res_tx: Sender<WorkerRespons
             tab_width,
             scroll,
             preview_mode,
+            image_area,
             request_id,
             tab_id,
         }) = task_rx.recv()
         {
-            let (lines, is_eof) = preview::load(
-                &path,
-                &preview_mode,
-                max_lines,
-                pane_width,
-                tab_width,
-                scroll,
-            );
+            if terminal_resized.swap(false, Ordering::Relaxed) {
+                term.refresh_size();
+            }
+
+            let (lines, is_eof) = if let Some(area) = image_area
+                && let Some(image) = preview::load_image(&path, &term, area)
+            {
+                (PreviewLines::Image(image), true)
+            } else {
+                preview::load(
+                    &path,
+                    &preview_mode,
+                    max_lines,
+                    pane_width,
+                    tab_width,
+                    scroll,
+                )
+            };
+
             let _ = res_tx.send(WorkerResponse::PreviewLoaded {
                 path,
                 lines,
@@ -54,16 +74,17 @@ mod tests {
         let preview_file = temp.path().join("preview.txt");
         std::fs::write(&preview_file, "A\nB\nC\nD\n")?;
         let workers = Workers::spawn();
-        workers.preview_file_tx().send(PreviewTask {
+        workers.send_preview_file(PreviewTask {
             path: preview_file.clone(),
             max_lines: 2,
             pane_width: 40,
             tab_width: 4,
             scroll: 0,
             preview_mode: PreviewMode::Internal,
+            image_area: None,
             request_id: 3,
             tab_id: TEST_TAB_ID,
-        })?;
+        });
 
         match workers.response_rx().recv_timeout(TEST_TIMEOUT)? {
             WorkerResponse::PreviewLoaded {

@@ -3,6 +3,7 @@
 //! Provides the main event loop and orchestrates the application state and workers.
 //! Sits above `app` and `ui` and ties them together.
 
+mod image_view;
 mod root;
 mod startup;
 mod terminal;

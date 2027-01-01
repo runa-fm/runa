@@ -12,7 +12,7 @@ use std::time::Instant;
 use crate::core::FileEntry;
 use crate::core::listing::{DirListOptions, SortConfig};
 use crate::core::metadata::MetadataNeeds;
-use crate::core::preview::PreviewMode;
+use crate::core::preview::{ImageArea, PreviewMode};
 
 /// Represents a request to load a directory, either for navigation, parent directory, or preview.
 /// Holds the request type and an associated request ID for tracking.
@@ -54,6 +54,7 @@ pub(crate) struct PreviewTask {
     pub(crate) tab_width: usize,
     pub(crate) scroll: usize,
     pub(crate) preview_mode: PreviewMode,
+    pub(crate) image_area: Option<ImageArea>,
     pub(crate) request_id: u64,
     pub(crate) tab_id: Option<usize>,
 }

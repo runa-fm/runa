@@ -274,7 +274,7 @@ pub(super) fn draw_preview(
     };
 
     match preview {
-        PreviewData::Empty => {
+        PreviewData::Empty | PreviewData::Image(_) => {
             frame.render_widget(
                 Paragraph::new("").block(
                     context

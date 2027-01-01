@@ -36,6 +36,7 @@ pub(crate) fn run_terminal(root: &mut RunaRoot) -> io::Result<()> {
 
     let result = event_loop(&mut terminal, root);
 
+    let _ = root.clear_image(terminal.backend_mut());
     terminal::disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen, Show)?;
     result
@@ -63,6 +64,7 @@ where
                     match root.handle_keypress(key) {
                         KeypressResult::Quit => break,
                         KeypressResult::OpenedEditor | KeypressResult::Recovered => {
+                            root.clear_image(terminal.backend_mut())?;
                             execute!(
                                 terminal.backend_mut(),
                                 LeaveAlternateScreen,
@@ -81,7 +83,10 @@ where
                 }
 
                 // handle resize
-                Event::Resize(_, _) => draw(terminal, root)?,
+                Event::Resize(_, _) => {
+                    root.handle_resize(terminal.backend_mut())?;
+                    draw(terminal, root)?;
+                }
 
                 _ => {}
             }
@@ -93,9 +98,10 @@ where
 /// Draws the active app state to the terminal.
 fn draw<B>(terminal: &mut Terminal<B>, root: &mut RunaRoot) -> io::Result<()>
 where
-    B: Backend,
+    B: Backend + io::Write,
     io::Error: From<<B as Backend>::Error>,
 {
+    root.prepare_image(terminal.backend_mut())?;
     terminal.draw(|f| root.render(f))?;
-    Ok(())
+    root.flush_image(terminal.backend_mut())
 }

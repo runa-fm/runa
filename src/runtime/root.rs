@@ -22,6 +22,7 @@ use crate::app::tab;
 use crate::app::{AppContainer, Clipboard, KeypressResult};
 use crate::config::Config;
 use crate::core::workers::{WorkerResponse, Workers};
+use crate::runtime::image_view::ImageView;
 use crate::ui;
 use crate::utils::timings::{self, Throttler};
 
@@ -31,6 +32,7 @@ pub(crate) struct RunaRoot {
     container: AppContainer,
     clipboard: Clipboard,
     workers: Workers,
+    image_view: ImageView,
     ui_reload_throttler: Throttler,
     config_reload_throttler: Throttler,
     watched_dirs: [Option<PathBuf>; 3],
@@ -43,6 +45,7 @@ impl RunaRoot {
             container,
             clipboard: Clipboard::default(),
             workers,
+            image_view: ImageView::default(),
             config_reload_throttler: Throttler::default(),
             ui_reload_throttler: Throttler::default(),
             watched_dirs: Default::default(),
@@ -89,6 +92,7 @@ impl RunaRoot {
         let app = self.container.current_mut();
         let layout = ui::frame_layout(frame.area(), app);
         app.update_layout_metrics(&self.workers, layout.metrics());
+        self.image_view.sync_layout(app.preview_area());
         ui::render(
             frame,
             app,
@@ -96,6 +100,7 @@ impl RunaRoot {
             &self.clipboard,
             self.workers.fileop_counts(),
         );
+        self.image_view.after_render(frame.buffer_mut());
     }
 
     pub(super) fn reload_ui(&mut self, writer: &mut impl io::Write) -> io::Result<bool> {
@@ -107,12 +112,31 @@ impl RunaRoot {
         }
 
         self.ui_reload_throttler.touch();
+        self.image_view.clear(writer)?;
         execute!(writer, LeaveAlternateScreen, EnterAlternateScreen, Hide,)?;
         self.container
             .current_mut()
             .push_overlay_message("UI reloaded!", timings::message::SHORT);
 
         Ok(true)
+    }
+
+    pub(super) fn prepare_image(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        let desired = self.container.current().preview_image();
+        self.image_view.prepare(desired, out)
+    }
+
+    pub(super) fn flush_image(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        self.image_view.flush(out)
+    }
+
+    pub(super) fn clear_image(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        self.image_view.clear(out)
+    }
+
+    pub(super) fn handle_resize(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        self.workers.mark_terminal_resized();
+        self.image_view.clear(out)
     }
 
     fn update(&mut self) -> bool {
@@ -164,6 +188,7 @@ impl RunaRoot {
         match Config::load() {
             Ok(config) => {
                 self.config_reload_throttler.touch();
+                self.image_view.invalidate();
                 let new_config = Arc::new(config);
 
                 match &mut self.container {

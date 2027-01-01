@@ -6,8 +6,9 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{BufReader, ErrorKind, Read, Seek};
+use std::io::{self, BufReader, ErrorKind, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use unicode_width::UnicodeWidthChar;
 
@@ -47,6 +48,9 @@ const NOT_REGULAR_FILE_MSG: &str = "[Not a regular file - preview skipped]";
 /// Message shown instead of a preview for binary files.
 const BINARY_FILE_PREVIEW_MSG: &str = "[Binary file - preview hidden]";
 
+const IMAGE_FILTER: cfi::Filter = cfi::Filter::Fast;
+const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+
 /// Supported modes for a file preview
 ///
 /// Internal uses the builin [safe_read_preview] reader.
@@ -64,11 +68,78 @@ pub(crate) enum PreviewMode {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ImageArea {
+    x: u16,
+    y: u16,
+    cols: u16,
+    rows: u16,
+}
+
+impl ImageArea {
+    pub(crate) const fn new(x: u16, y: u16, cols: u16, rows: u16) -> Self {
+        Self { x, y, cols, rows }
+    }
+
+    crate::getters! {
+        x: u16,
+        y: u16,
+        cols: u16,
+        rows: u16,
+    }
+
+    pub(crate) const fn is_empty(self) -> bool {
+        self.cols == 0 || self.rows == 0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RenderedImage {
+    encoded: Arc<cfi::EncodedImage>,
+    area: ImageArea,
+}
+
+impl RenderedImage {
+    crate::getters! {
+        area: ImageArea,
+    }
+
+    pub(crate) fn drawn_area(&self) -> ImageArea {
+        ImageArea::new(
+            self.area.x,
+            self.area.y,
+            self.encoded.cols().min(self.area.cols),
+            self.encoded.rows().min(self.area.rows),
+        )
+    }
+
+    pub(crate) fn same_as(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.encoded, &other.encoded) && self.area == other.area
+    }
+
+    /// Writes the encoded image escape sequence to out at its area origin.
+    pub(crate) fn write(&self, out: &mut impl io::Write) -> io::Result<()> {
+        self.encoded.write_at(self.area.x, self.area.y, out)?;
+
+        out.flush()
+    }
+
+    pub(crate) fn clear(&self, out: &mut impl io::Write) -> io::Result<()> {
+        if let Some(id) = self.encoded.id() {
+            id.clear(out)?;
+            out.flush()?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Preview content for the preview pane.
 #[derive(Debug, Clone)]
 pub(crate) enum PreviewLines {
     Text(Vec<String>),
     Tree(Vec<TreeRow>),
+    Image(RenderedImage),
 }
 
 /// Loads the preview content of a path and chooses the source by [PreviewMode].
@@ -124,9 +195,42 @@ pub(crate) fn load(
     let is_eof = match &mut lines {
         PreviewLines::Text(lines) => split_eof(lines, max_lines),
         PreviewLines::Tree(rows) => split_eof(rows, max_lines),
+        PreviewLines::Image(_) => true,
     };
 
     (lines, is_eof)
+}
+
+pub(crate) fn load_image(
+    path: &Path,
+    term: &cfi::Terminal,
+    area: ImageArea,
+) -> Option<RenderedImage> {
+    term.protocol()?;
+
+    if area.is_empty() {
+        return None;
+    }
+
+    let fmt = cfi::Format::from_path(path)?;
+    if !fmt.is_supported() {
+        return None;
+    }
+
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+
+    let opts = cfi::Options::new()
+        .with_area(cfi::Rect::new(area.x, area.y, area.cols, area.rows))
+        .with_filter(IMAGE_FILTER);
+    let encoded = cfi::Image::open(path).ok()?.encode(term, &opts).ok()?;
+
+    Some(RenderedImage {
+        encoded: Arc::new(encoded),
+        area,
+    })
 }
 
 /// Calculating the pane widht and clean the output to the widht of the pane
