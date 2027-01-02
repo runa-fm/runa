@@ -118,7 +118,7 @@ After downloading, add the `rn` (Linux/macOS) or `rn.exe` (Windows) binary to yo
 > **Windows**
 >
 > ```powershell
-> Get-FileHash runa-windows-x86_64.zip -Algorithm SHA256
+> Get-FileHash runa-<version>-windows-x86_64.zip -Algorithm SHA256
 > ```
 > Compare the output with the corresponding entry in `SHA256SUMS.txt`.
 >

@@ -21,22 +21,21 @@ SRCINFO="packaging/arch/.SRCINFO"
 FORMULA="Formula/runa.rb"
 MANIFEST="bucket/runa.json"
 
-WIN_X64="runa-windows-x86_64.zip"
-WIN_ARM64="runa-windows-aarch64.zip"
-BREW_FILES=(
-    runa-macos-x86_64.tar.gz
-    runa-macos-aarch64.tar.gz
-    runa-linux-x86_64-gnu.tar.gz
-    runa-linux-aarch64-gnu.tar.gz
-)
-PACKAGE_FILES=("${BREW_FILES[@]}" "$WIN_X64" "$WIN_ARM64")
-ASSETS=(SHA256SUMS.txt "${PACKAGE_FILES[@]}")
+WIN_X64_DIR=""
+WIN_ARM64_DIR=""
+WIN_X64=""
+WIN_ARM64=""
+BREW_FILES=()
+PACKAGE_FILES=()
+ASSETS=()
 
 VERSION_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 SUMS_RE='^([0-9a-f]{64}) [ *](runa-[a-z0-9_.-]+)$'
 BREW_VERSION_RE='^(  version ")[0-9.]+"$'
-BREW_URL_RE='^ +url "https://github\.com/runa-fm/runa/releases/download/'
-BREW_URL_RE+='v#\{version\}/(runa-[a-z0-9_-]+\.tar\.gz)"$'
+BREW_URL_RE='^( +url "https://github\.com/runa-fm/runa/releases/download/'
+BREW_URL_RE+='v#\{version\}/)runa-(#\{version\}-)?([a-z0-9_-]+\.tar\.gz)"$'
+BREW_VER_URL_RE='^ +url "https://github\.com/runa-fm/runa/releases/download/'
+BREW_VER_URL_RE+='v#\{version\}/runa-#\{version\}-([a-z0-9_-]+\.tar\.gz)"$'
 BREW_SHA_RE='^( +sha256 ")([0-9a-f]{64})"$'
 
 VERSION=""
@@ -250,14 +249,15 @@ update_aur() {
     ARCHIVE_SUM=$(hash_of "$archive")
 }
 
-# Writes the version and the hashes. Each sha256 line belongs to the url line above it.
+# Writes the version, urls and hashes. Each sha256 line belongs to the url line above it.
 update_homebrew() {
     local line file=""
     while IFS= read -r line; do
         if [[ $line =~ $BREW_VERSION_RE ]]; then
             line="${BASH_REMATCH[1]}$VERSION\""
         elif [[ $line =~ $BREW_URL_RE ]]; then
-            file=${BASH_REMATCH[1]}
+            line="${BASH_REMATCH[1]}runa-#{version}-${BASH_REMATCH[3]}\""
+            file="runa-$VERSION-${BASH_REMATCH[3]}"
         elif [[ -n $file && $line =~ $BREW_SHA_RE ]]; then
             line="${BASH_REMATCH[1]}${SUM[$file]}\""
             file=""
@@ -267,18 +267,24 @@ update_homebrew() {
     cat -- "$TMP/runa.rb" >"$BREW_DIR/$FORMULA"
 }
 
-# Writes the version, the urls and the hashes.
+# Writes the version, urls, hashes and extract_dir entries.
 update_scoop() {
     jq --indent 4 \
         --arg version "$VERSION" \
         --arg base "https://github.com/$REPO/releases/download/$TAG" \
+        --arg x64_zip "$WIN_X64" \
+        --arg x64_dir "$WIN_X64_DIR" \
         --arg x64 "${SUM[$WIN_X64]}" \
+        --arg arm64_zip "$WIN_ARM64" \
+        --arg arm64_dir "$WIN_ARM64_DIR" \
         --arg arm64 "${SUM[$WIN_ARM64]}" \
         '.version = $version
-        | .architecture."64bit".url = "\($base)/runa-windows-x86_64.zip"
+        | .architecture."64bit".url = "\($base)/\($x64_zip)"
         | .architecture."64bit".hash = $x64
-        | .architecture.arm64.url = "\($base)/runa-windows-aarch64.zip"
-        | .architecture.arm64.hash = $arm64' \
+        | .architecture."64bit".extract_dir = $x64_dir
+        | .architecture.arm64.url = "\($base)/\($arm64_zip)"
+        | .architecture.arm64.hash = $arm64
+        | .architecture.arm64.extract_dir = $arm64_dir' \
         "$SCOOP_DIR/$MANIFEST" >"$TMP/runa.json"
     cat -- "$TMP/runa.json" >"$SCOOP_DIR/$MANIFEST"
 }
@@ -305,8 +311,8 @@ verify_homebrew() {
     local -A seen
     local line file="" hash
     while IFS= read -r line; do
-        if [[ $line =~ $BREW_URL_RE ]]; then
-            file=${BASH_REMATCH[1]}
+        if [[ $line =~ $BREW_VER_URL_RE ]]; then
+            file="runa-$VERSION-${BASH_REMATCH[1]}"
         elif [[ $line =~ $BREW_SHA_RE ]]; then
             hash=${BASH_REMATCH[2]}
             [[ -n $file ]] || fail "runa.rb has a sha256 line without a url line above it"
@@ -329,8 +335,8 @@ verify_scoop() {
     local expected actual
     expected=$(printf '%s\n' \
         "$VERSION" \
-        "$base/$WIN_X64" "${SUM[$WIN_X64]}" "runa-windows-x86_64" \
-        "$base/$WIN_ARM64" "${SUM[$WIN_ARM64]}" "runa-windows-aarch64")
+        "$base/$WIN_X64" "${SUM[$WIN_X64]}" "$WIN_X64_DIR" \
+        "$base/$WIN_ARM64" "${SUM[$WIN_ARM64]}" "$WIN_ARM64_DIR")
     actual=$(jq -r '.version, (.architecture."64bit", .architecture.arm64
         | .url, .hash, .extract_dir)' "$SCOOP_DIR/$MANIFEST")
     [[ $actual == "$expected" ]] || fail "runa.json does not match the release:\n$actual"
@@ -368,9 +374,9 @@ check_changes() {
 
     check_lines . "$PKGBUILD" '^[+-](pkgver|pkgrel|sha256sums)='
     check_lines . "$SRCINFO" $'^[+-]\t(pkgver|pkgrel|source|sha256sums) = '
-    check_lines "$BREW_DIR" "$FORMULA" '^[+-] +(version|sha256) "'
-    check_lines "$SCOOP_DIR" "$MANIFEST" '^[+-] +"(version|url|hash)": '
-    echo "Only version, url and hash lines changed"
+    check_lines "$BREW_DIR" "$FORMULA" '^[+-] +(version|url|sha256) "'
+    check_lines "$SCOOP_DIR" "$MANIFEST" '^[+-] +"(version|url|hash|extract_dir)": '
+    echo "Only version, url, hash and extract_dir lines changed"
 }
 
 # Commits files in a repository that has changes and checks that the commit is signed.
@@ -430,6 +436,18 @@ main() {
     [[ $# -eq 1 && $1 =~ $VERSION_RE ]] || fail "usage: $0 <version>, for example 0.12.4"
     VERSION=$1
     TAG="v$VERSION"
+    WIN_X64_DIR="runa-$VERSION-windows-x86_64"
+    WIN_ARM64_DIR="runa-$VERSION-windows-aarch64"
+    WIN_X64="$WIN_X64_DIR.zip"
+    WIN_ARM64="$WIN_ARM64_DIR.zip"
+    BREW_FILES=(
+        "runa-$VERSION-macos-x86_64.tar.gz"
+        "runa-$VERSION-macos-aarch64.tar.gz"
+        "runa-$VERSION-linux-x86_64-gnu.tar.gz"
+        "runa-$VERSION-linux-aarch64-gnu.tar.gz"
+    )
+    PACKAGE_FILES=("${BREW_FILES[@]}" "$WIN_X64" "$WIN_ARM64")
+    ASSETS=(SHA256SUMS.txt "${PACKAGE_FILES[@]}")
 
     cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
     TMP=$(mktemp -d)

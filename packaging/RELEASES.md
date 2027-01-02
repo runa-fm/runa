@@ -111,7 +111,7 @@ What it does:
 1. Checks the tools, the toolbox, the GitHub cli and runa, then clones `homebrew-tap` and `scoop-bucket` into a temporary directory.
 2. Checks that the AUR equals `packaging/arch/` at a commit on main. PKGBUILD changes committed to `packaging/arch/` before the release ship with it.
 3. Checks that the release `vX.Y.Z` is published, its tag is a commit on main and every asset is attested and matches `SHA256SUMS.txt`.
-4. Updates `packaging/arch/PKGBUILD` and `.SRCINFO`, the Homebrew formula and the Scoop manifest, and checks that only version, url and hash lines changed.
+4. Updates `packaging/arch/PKGBUILD` and `.SRCINFO`, the Homebrew formula and the Scoop manifest, and checks that only version, url, hash and extract_dir lines changed.
 5. Shows the diff and asks you to type `X.Y.Z` to commit. Each repository with changes gets one commit, runa gets `chore(packaging): update aur package to X.Y.Z`. The commits **MUST** be signed.
 6. Asks you to type `push`, then pushes runa first, then the AUR, Homebrew and Scoop.
 

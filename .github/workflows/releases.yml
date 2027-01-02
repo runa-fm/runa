@@ -42,9 +42,10 @@ jobs:
       - name: Organize release assets for archiving
         shell: bash
         run: |
+          VERSION="${TAG#v}"
           for dir in artifacts/bin-*; do
             platform=${dir#artifacts/bin-}
-            outdir="$dir/runa-$platform"
+            outdir="$dir/runa-${VERSION}-${platform}"
             mkdir -p "$outdir/docs"
 
             if [ -f "$dir/rn.exe" ]; then
@@ -60,10 +61,11 @@ jobs:
       - name: Create archives
         shell: bash
         run: |
+          VERSION="${TAG#v}"
           mkdir -p dist
           for dir in artifacts/bin-*; do
             platform=${dir#artifacts/bin-}
-            outdir="runa-$platform"
+            outdir="runa-${VERSION}-${platform}"
 
             if [[ "$platform" == *"windows"* ]]; then
               (cd "$dir" && zip -r "../../dist/${outdir}.zip" "$outdir")
