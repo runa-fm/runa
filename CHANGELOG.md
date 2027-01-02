@@ -2,7 +2,11 @@
 
 All the changes made to runa are documented here.
 
-## [0.16.4] - UNRELEASED
+## [0.17.0] - UNRELEASED
+
+### Added
+- Added native pixel image previews in the preview pane via external [`cfi`](https://github.com/alexm-dev/cfi) integration.
+    - Supports `png`, `jpg`, `jpeg`, `webp`, `gif`, `bmp` and `ico` files up to 50mb, automatically falling back to normal previews when `cfi` is unavailable or the terminal is unsupported.
 
 ### Changed
 - **Directory cache**:

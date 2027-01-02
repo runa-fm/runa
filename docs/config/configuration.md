@@ -103,8 +103,9 @@ Some features require external tools to be installed:
 
 - **[bat](https://github.com/sharkdp/bat)** - Fast, syntax-highlighted file previews (optional, highly recommended)
 - **[fd](https://github.com/sharkdp/fd)** - Blazing fast recursive file/folder search (optional, highly recommended)
+- **[cfi](https://github.com/alexm-dev/cfi)** - Native pixel image previews for Kitty, Sixel and iTerm2 terminals (optional, highly recommended)
 
-Both tools are completely optional. runa falls back to built-in methods if they're not installed.
+These tools are completely optional. runa falls back to built-in methods if they're not installed.
 
 **Install with your package manager**:
 ```sh
@@ -112,6 +113,7 @@ sudo pacman -S bat fd           # Arch
 sudo apt install bat fd-find    # Debian/Ubuntu
 sudo dnf install bat fd-find    # Fedora/RHEL
 brew install bat fd             # macOS
+cargo install cfi               # cfi currently can only be installed via crates.io or via GitHub Releases
 ```
 
 ## Configuration Sections
