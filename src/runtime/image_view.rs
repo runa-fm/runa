@@ -44,7 +44,7 @@ impl ImageView {
             }
 
             current.clear(out)?;
-            self.record_clear(current.drawn_area());
+            self.record_clear(current.area());
             self.active = None;
         }
 
@@ -80,7 +80,7 @@ impl ImageView {
         } else if self.keep_cells
             && let Some(active) = &self.active
         {
-            skip_image_cells(buf, to_rect(active.drawn_area()));
+            skip_image_cells(buf, to_rect(active.area()));
         }
     }
 
@@ -100,7 +100,7 @@ impl ImageView {
 
         if let Some(current) = self.active.take() {
             current.clear(out)?;
-            self.record_clear(current.drawn_area());
+            self.record_clear(current.area());
         }
 
         Ok(())

@@ -4,16 +4,21 @@
 //! Text lines from `bat` or the internal [safe_read_preview] or tree rows form an archive lister.
 //! Preview worker calls [load] once.
 
+mod archive;
+mod image;
+
+pub(crate) use archive::TreeRow;
+pub(crate) use image::{ImageArea, ImageProtocol, RenderedImage, load_image};
+
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, BufReader, ErrorKind, Read, Seek};
+use std::io::{BufReader, ErrorKind, Read, Seek};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use unicode_width::UnicodeWidthChar;
 
 use crate::core::proc;
-use crate::utils::{os, timings};
+use crate::utils::os;
 
 const DENY: &[&str] = &["a", "lib", "ilk", "h5", "zip", "gz", "tar", "pdb"];
 
@@ -32,11 +37,15 @@ const MAX_PREVIEW_SIZE: u64 = 5_000 * 1024 * 1024;
 /// Number of bytes to peek from file start for header checks (eg. PNG, ZIP, etc..)
 const HEADER_PEEK_BYTES: usize = 8;
 
+const PDF_MAGIC: &[u8] = b"%PDF-";
+
 /// Bytes to peek for null bytes in binary detections
 const BINARY_PEEK_BYTES: usize = 1024;
 
 /// Size of the buffer used to read files for previews.
 const READ_BUFFER_SIZE: usize = 64 * 1024;
+
+const INITIAL_LINE_CAPACITY: usize = 256;
 
 /// Maximum bytes kept per preview lines.
 /// Longer lines are cut to keep previews for minified files fast.
@@ -47,9 +56,6 @@ const NOT_REGULAR_FILE_MSG: &str = "[Not a regular file - preview skipped]";
 
 /// Message shown instead of a preview for binary files.
 const BINARY_FILE_PREVIEW_MSG: &str = "[Binary file - preview hidden]";
-
-const IMAGE_FILTER: cfi::Filter = cfi::Filter::Fast;
-const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Supported modes for a file preview
 ///
@@ -66,72 +72,6 @@ pub(crate) enum PreviewMode {
         args: Vec<OsString>,
         dir: Option<PathBuf>,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ImageArea {
-    x: u16,
-    y: u16,
-    cols: u16,
-    rows: u16,
-}
-
-impl ImageArea {
-    pub(crate) const fn new(x: u16, y: u16, cols: u16, rows: u16) -> Self {
-        Self { x, y, cols, rows }
-    }
-
-    crate::getters! {
-        x: u16,
-        y: u16,
-        cols: u16,
-        rows: u16,
-    }
-
-    pub(crate) const fn is_empty(self) -> bool {
-        self.cols == 0 || self.rows == 0
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct RenderedImage {
-    encoded: Arc<cfi::EncodedImage>,
-    area: ImageArea,
-}
-
-impl RenderedImage {
-    crate::getters! {
-        area: ImageArea,
-    }
-
-    pub(crate) fn drawn_area(&self) -> ImageArea {
-        ImageArea::new(
-            self.area.x,
-            self.area.y,
-            self.encoded.cols().min(self.area.cols),
-            self.encoded.rows().min(self.area.rows),
-        )
-    }
-
-    pub(crate) fn same_as(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.encoded, &other.encoded) && self.area == other.area
-    }
-
-    /// Writes the encoded image escape sequence to out at its area origin.
-    pub(crate) fn write(&self, out: &mut impl io::Write) -> io::Result<()> {
-        self.encoded.write_at(self.area.x, self.area.y, out)?;
-
-        out.flush()
-    }
-
-    pub(crate) fn clear(&self, out: &mut impl io::Write) -> io::Result<()> {
-        if let Some(id) = self.encoded.id() {
-            id.clear(out)?;
-            out.flush()?;
-        }
-
-        Ok(())
-    }
 }
 
 /// Preview content for the preview pane.
@@ -166,7 +106,8 @@ pub(crate) fn load(
             tab_width,
         )])
     } else if let PreviewMode::Archive { program, args, dir } = &mode
-        && let Some(rows) = archive_rows(path, program, args, dir.as_deref(), scroll, read_lines)
+        && let Some(rows) =
+            archive::archive_rows(path, program, args, dir.as_deref(), scroll, read_lines)
     {
         PreviewLines::Tree(rows)
     } else {
@@ -199,38 +140,6 @@ pub(crate) fn load(
     };
 
     (lines, is_eof)
-}
-
-pub(crate) fn load_image(
-    path: &Path,
-    term: &cfi::Terminal,
-    area: ImageArea,
-) -> Option<RenderedImage> {
-    term.protocol()?;
-
-    if area.is_empty() {
-        return None;
-    }
-
-    let fmt = cfi::Format::from_path(path)?;
-    if !fmt.is_supported() {
-        return None;
-    }
-
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
-        return None;
-    }
-
-    let opts = cfi::Options::new()
-        .with_area(cfi::Rect::new(area.x, area.y, area.cols, area.rows))
-        .with_filter(IMAGE_FILTER);
-    let encoded = cfi::Image::open(path).ok()?.encode(term, &opts).ok()?;
-
-    Some(RenderedImage {
-        encoded: Arc::new(encoded),
-        area,
-    })
 }
 
 /// Calculating the pane widht and clean the output to the widht of the pane
@@ -330,7 +239,7 @@ pub(crate) fn safe_read_preview(
             let header_len = std::cmp::min(n, HEADER_PEEK_BYTES);
             let header = &buffer[..header_len];
 
-            if header.len() >= 5 && &header[..5] == b"%PDF-" {
+            if header.starts_with(PDF_MAGIC) {
                 return vec![sanitize_to_exact_width(
                     BINARY_FILE_PREVIEW_MSG,
                     pane_width,
@@ -353,7 +262,7 @@ pub(crate) fn safe_read_preview(
             let mut buf = [0u8; READ_BUFFER_SIZE];
 
             let mut preview_lines = Vec::with_capacity(max_lines);
-            let mut current_line = Vec::with_capacity(256);
+            let mut current_line = Vec::with_capacity(INITIAL_LINE_CAPACITY);
 
             let mut line_idx = 0usize;
             let mut collected = 0usize;
@@ -432,49 +341,25 @@ pub(crate) fn safe_read_preview(
 
 /// Check for file extension to deny file previews
 fn is_preview_deny(path: &Path) -> bool {
-    match path.extension() {
-        Some(ext) => DENY.iter().any(|&s| ext == OsStr::new(s)),
-        None => false,
-    }
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| DENY.iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
 /// Checks if a file is likely a temporary file based on its extension or naming patterns.
 /// Will be used to exclude temp files from file previews.
 fn is_temp_file(path: &Path) -> bool {
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-        let ext = ext.to_ascii_lowercase();
-        if TEMP_EXTS.contains(&ext.as_str()) {
-            return true;
-        }
+    if path
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| TEMP_EXTS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
+    {
+        return true;
     }
 
     path.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|name| name.ends_with('~') || name.starts_with("~$") || name.starts_with(".~"))
-}
-
-/// Lists the content of an archive as tree rows.
-///
-/// # Returns
-/// The archives tree or None if its not a regular file or the lister program fails. Will fallback
-/// to text.
-fn archive_rows(
-    path: &Path,
-    program: &OsStr,
-    args: &[OsString],
-    dir: Option<&Path>,
-    scroll: usize,
-    read_lines: usize,
-) -> Option<Vec<TreeRow>> {
-    if !os::is_regular_file(path) {
-        return None;
-    }
-
-    let timeout = timings::delay::PREVIEW_COMMAND_TIMEOUT;
-    let paths = proc::preview_command(program, args, dir, scroll + read_lines, timeout).ok()?;
-    let mut rows = tree_rows(&paths);
-    rows.drain(..scroll.min(rows.len()));
-    Some(rows)
 }
 
 /// Cuts lines to max_lines
@@ -485,87 +370,6 @@ fn split_eof<T>(lines: &mut Vec<T>, max_lines: usize) -> bool {
     let is_eof = lines.len() <= max_lines;
     lines.truncate(max_lines);
     is_eof
-}
-
-/// One row of a tree preview.
-#[derive(Debug, Clone)]
-pub(crate) struct TreeRow {
-    buf: Box<str>,
-    name_len: usize,
-    depth: usize,
-    is_dir: bool,
-}
-
-impl TreeRow {
-    fn new(name: &str, depth: usize, is_dir: bool) -> Self {
-        let ext = name
-            .rsplit_once('.')
-            .filter(|(base, ext)| !is_dir && !base.is_empty() && !ext.is_empty())
-            .map_or("", |(_, ext)| ext);
-
-        let mut buf = String::with_capacity(name.len() + ext.len());
-        buf.push_str(name);
-        buf.extend(ext.chars().flat_map(char::to_lowercase));
-
-        Self {
-            buf: buf.into_boxed_str(),
-            name_len: name.len(),
-            depth,
-            is_dir,
-        }
-    }
-
-    crate::getters! {
-        depth: usize,
-        is_dir: bool,
-    }
-
-    pub(crate) fn name(&self) -> &str {
-        &self.buf[..self.name_len]
-    }
-
-    pub(crate) fn ext(&self) -> Option<&str> {
-        let ext = &self.buf[self.name_len..];
-        (!ext.is_empty()).then_some(ext)
-    }
-}
-
-/// Builds the tree rows from a list of paths.
-///
-/// Each directory gets one row before the first entry.
-/// Paths under the same directories share the rows so paths should be grouped by directory.
-/// Ignores the leading `./`
-pub(crate) fn tree_rows(paths: &[String]) -> Vec<TreeRow> {
-    let mut rows = Vec::with_capacity(paths.len());
-    let mut open: Vec<&str> = Vec::new();
-
-    for path in paths {
-        let path = path.trim_start_matches("./").trim_start_matches('/');
-        if path.is_empty() || path.ends_with('/') {
-            continue;
-        }
-
-        let (dirs, file) = path.rsplit_once('/').unwrap_or(("", path));
-        let parts = || {
-            dirs.split('/')
-                .filter(|part| !part.is_empty() && *part != ".")
-        };
-
-        let shared = open
-            .iter()
-            .zip(parts())
-            .take_while(|(open, part)| *open == part)
-            .count();
-        open.truncate(shared);
-
-        for dir in parts().skip(shared) {
-            rows.push(TreeRow::new(dir, open.len(), true));
-            open.push(dir);
-        }
-        rows.push(TreeRow::new(file, open.len(), false));
-    }
-
-    rows
 }
 
 #[cfg(test)]
@@ -600,30 +404,5 @@ mod tests {
                 result
             );
         }
-    }
-
-    #[test]
-    fn tree_builds_folders_from_file_paths() {
-        let paths: Vec<String> = ["docs/", "pkg/src/a.rs", "pkg/B.MD", "docs/c.md"]
-            .iter()
-            .map(|p| p.to_string())
-            .collect();
-        let tree = tree_rows(&paths);
-        let rows: Vec<_> = tree
-            .iter()
-            .map(|row| (row.name(), row.depth(), row.is_dir(), row.ext()))
-            .collect();
-
-        assert_eq!(
-            rows,
-            [
-                ("pkg", 0, true, None),
-                ("src", 1, true, None),
-                ("a.rs", 2, false, Some("rs")),
-                ("B.MD", 1, false, Some("md")),
-                ("docs", 0, true, None),
-                ("c.md", 1, false, Some("md")),
-            ]
-        );
     }
 }

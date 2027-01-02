@@ -8,8 +8,17 @@ use std::thread;
 
 use crossbeam_channel::{Receiver, Sender};
 
-use crate::core::preview::{self, PreviewLines};
+use crate::core::preview::{self, ImageProtocol, PreviewLines};
+use crate::core::proc;
 use crate::core::workers::{PreviewTask, WorkerResponse};
+
+fn query_cell_px() -> Option<(u16, u16)> {
+    let ws = crossterm::terminal::window_size().ok()?;
+    if ws.columns == 0 || ws.rows == 0 || ws.width == 0 || ws.height == 0 {
+        return None;
+    }
+    Some(((ws.width / ws.columns).max(1), (ws.height / ws.rows).max(1)))
+}
 
 pub(super) fn start(
     task_rx: Receiver<PreviewTask>,
@@ -17,7 +26,8 @@ pub(super) fn start(
     terminal_resized: Arc<AtomicBool>,
 ) {
     thread::spawn(move || {
-        let mut term = cfi::Terminal::from_env();
+        let protocol = proc::cfi_protocol().map(|name| ImageProtocol::from_name(&name));
+        let mut cell_px = protocol.and_then(|_| query_cell_px());
 
         while let Ok(PreviewTask {
             path,
@@ -31,12 +41,13 @@ pub(super) fn start(
             tab_id,
         }) = task_rx.recv()
         {
-            if terminal_resized.swap(false, Ordering::Relaxed) {
-                term.refresh_size();
+            if terminal_resized.swap(false, Ordering::Relaxed) && protocol.is_some() {
+                cell_px = query_cell_px();
             }
 
-            let (lines, is_eof) = if let Some(area) = image_area
-                && let Some(image) = preview::load_image(&path, &term, area)
+            let (lines, is_eof) = if let Some(proto) = protocol
+                && let Some(area) = image_area
+                && let Some(image) = preview::load_image(&path, proto, cell_px, area)
             {
                 (PreviewLines::Image(image), true)
             } else {

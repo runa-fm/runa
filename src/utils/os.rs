@@ -17,6 +17,8 @@ static FD_BIN: OnceLock<Option<&'static str>> = OnceLock::new();
 /// If bat is not found, the value will be None.
 static BAT_BIN: OnceLock<Option<&'static str>> = OnceLock::new();
 
+static CFI_BIN: OnceLock<Option<&'static str>> = OnceLock::new();
+
 /// Thread safe for getting home_dir once.
 #[inline]
 pub(crate) fn get_home() -> Option<&'static PathBuf> {
@@ -31,6 +33,11 @@ pub(crate) fn fd_binary() -> io::Result<&'static str> {
 #[inline]
 pub(crate) fn bat_binary() -> io::Result<&'static str> {
     cached_binary(&BAT_BIN, &["bat", "batcat"], "bat not found")
+}
+
+#[inline]
+pub(crate) fn cfi_binary() -> io::Result<&'static str> {
+    cached_binary(&CFI_BIN, &["cfi"], "cfi not found")
 }
 
 pub(crate) fn default_config_path() -> PathBuf {

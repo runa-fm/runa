@@ -320,6 +320,68 @@ pub(crate) fn preview_bat(
     Ok(lines)
 }
 
+pub(crate) fn cfi_protocol() -> Option<String> {
+    let cfi_bin = os::cfi_binary().ok()?;
+    let output = Command::new(cfi_bin)
+        .arg("--detect")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let proto = String::from_utf8(output.stdout).ok()?;
+    let proto = proto.trim();
+    (!proto.is_empty()).then(|| proto.to_string())
+}
+
+pub(crate) fn preview_cfi(
+    path: &Path,
+    area_arg: &str,
+    cell_px: Option<(u16, u16)>,
+    id: Option<u32>,
+    max_bytes: usize,
+) -> io::Result<Vec<u8>> {
+    let cfi_bin = os::cfi_binary()?;
+
+    let mut cmd = Command::new(cfi_bin);
+    cmd.arg("--fast").arg("--area").arg(area_arg);
+    if let Some((w, h)) = cell_px {
+        cmd.arg("--cell-px").arg(format!("{w}x{h}"));
+    }
+    if let Some(id) = id {
+        cmd.arg("--id").arg(id.to_string());
+    }
+    cmd.arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    own_process_group(&mut cmd);
+
+    let mut proc = cmd.spawn()?;
+    let mut bytes = Vec::new();
+    let limit = (max_bytes as u64).saturating_add(1);
+
+    if let Some(stdout) = proc.stdout.take() {
+        let _ = stdout.take(limit).read_to_end(&mut bytes);
+    }
+
+    if bytes.len() > max_bytes {
+        kill_process_tree(&mut proc);
+        return Err(io::Error::other("cfi output exceeded byte cap"));
+    }
+
+    let status = proc.wait()?;
+    if !status.success() || bytes.is_empty() {
+        return Err(io::Error::other("cfi produced no output"));
+    }
+
+    Ok(bytes)
+}
+
 pub(crate) fn preview_command(
     programm: &OsStr,
     args: &[OsString],
