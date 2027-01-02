@@ -7,7 +7,8 @@ Version:        0.16.3
 Release:        1%{?dist}
 Summary:        Fast and lightweight terminal file manager
 
-License:        (MIT OR Apache-2.0) AND (Apache-2.0 OR BSL-1.0) AND (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND CC0-1.0 AND ISC AND MIT AND (MIT OR Unlicense) AND Zlib AND (Zlib OR Apache-2.0 OR MIT) AND BSL-1.0 AND (0BSD OR Apache-2.0 OR MIT) AND (Apache-2.0 OR BSD-3-Clause)
+License:        (MIT OR Apache-2.0) AND (Apache-2.0 OR BSL-1.0) AND (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND CC0-1.0 AND ISC AND MIT AND (MIT OR Unlicense) AND Zlib AND (Zlib OR Apache-2.0 OR MIT) AND BSL-1.0
+URL:            https://github.com/runa-fm/runa
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 Source1:        %{name}-vendor.tar.xz
 
