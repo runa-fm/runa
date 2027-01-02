@@ -34,9 +34,11 @@ pub(super) fn start(
     task_rx: Receiver<PreviewTask>,
     res_tx: Sender<WorkerResponse>,
     terminal_resized: Arc<AtomicBool>,
+    supports_images: Arc<AtomicBool>,
 ) {
     thread::spawn(move || {
         let protocol = proc::cfi_protocol().map(|name| ImageProtocol::from_name(&name));
+        supports_images.store(protocol.is_some(), Ordering::Relaxed);
         let mut cell_px = protocol.and_then(|_| query_cell_px());
 
         let mut next_task = task_rx.recv().ok();

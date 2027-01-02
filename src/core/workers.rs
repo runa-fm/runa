@@ -67,6 +67,7 @@ pub(crate) struct Workers {
 
     active_fileops: Arc<AtomicUsize>,
     terminal_resized: Arc<AtomicBool>,
+    supports_images: Arc<AtomicBool>,
     cache: Arc<DirCache>,
 }
 
@@ -99,6 +100,7 @@ impl Workers {
         let cache = Arc::new(DirCache::new());
         let active_fileops = Arc::new(AtomicUsize::new(0));
         let terminal_resized = Arc::new(AtomicBool::new(false));
+        let supports_images = Arc::new(AtomicBool::new(false));
 
         let (nav_tx, nav_rx) = bounded::<LoadDirTask>(1);
         let (parent_tx, parent_rx) = bounded::<LoadDirTask>(1);
@@ -130,6 +132,7 @@ impl Workers {
             preview_file_rx,
             res_tx.clone(),
             Arc::clone(&terminal_resized),
+            Arc::clone(&supports_images),
         );
 
         metadata_reader::start(metadata_rx, res_tx.clone());
@@ -156,6 +159,7 @@ impl Workers {
             response_rx,
             active_fileops,
             terminal_resized,
+            supports_images,
             cache,
         }
     }
@@ -213,6 +217,10 @@ impl Workers {
 
     pub(crate) fn mark_terminal_resized(&self) {
         self.terminal_resized.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn supports_images(&self) -> bool {
+        self.supports_images.load(Ordering::Relaxed)
     }
 }
 

@@ -9,7 +9,7 @@ mod image;
 
 pub(crate) use archive::TreeRow;
 pub(crate) use image::{
-    ImageArea, ImageProtocol, MAX_IMAGE_OUTPUT_BYTES, RenderedImage, can_load_image,
+    ImageArea, ImageProtocol, MAX_IMAGE_OUTPUT_BYTES, RenderedImage, can_load_image, is_image_path,
 };
 
 use std::ffi::{OsStr, OsString};

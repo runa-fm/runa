@@ -31,7 +31,7 @@ use crate::config::{Config, commands, display::PreviewMethod};
 use crate::core::{
     listing::{DirListOptions, SortConfig},
     metadata::{FileMetadataCache, MetadataNeeds},
-    preview::{ImageArea, PreviewMode, RenderedImage},
+    preview::{ImageArea, PreviewMode, RenderedImage, is_image_path},
     workers::{
         DirRequest, FindCommand, LoadDirTask, MetadataTask, PreviewTask, SortDirTask,
         WorkerResponse, Workers,
@@ -940,6 +940,14 @@ impl AppState {
                     }
                 };
                 let (scroll, max_lines) = self.preview.load_window(self.metrics.preview_height);
+
+                if self.metrics.preview_area.is_some()
+                    && workers.supports_images()
+                    && is_image_path(&path)
+                    && self.preview.loaded_path() == Some(self.nav.current_dir())
+                {
+                    self.preview.clear_directory_data();
+                }
 
                 workers.send_preview_file(PreviewTask {
                     path,

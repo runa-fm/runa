@@ -205,6 +205,13 @@ impl PreviewState {
         self.pending = false;
     }
 
+    pub(crate) fn clear_directory_data(&mut self) {
+        if matches!(self.data, PreviewData::Directory { .. }) {
+            self.data = PreviewData::Empty;
+            self.loaded_path = None;
+        }
+    }
+
     pub(crate) fn scroll_up(&mut self, preview_height: usize) {
         self.scroll.scroll_up();
         if self.needs_load(preview_height) {
