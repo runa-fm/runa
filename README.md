@@ -161,8 +161,9 @@ After installation, start runa with: `rn`
   * If `bat` is detected and installed, you can switch method in the runa.toml to `method = "bat"`.
   * Without it, `runa` uses the `internal` preview method, which is a plain preview method useful for extra speed without syntax highlighting.
 
-* **Image Previews:** To enable native pixel image previews (Kitty, Sixel, iTerm2), install **[cfi](https://github.com/alexm-dev/cfi)**.
+* **Image Previews:** To enable native pixel image previews (Kitty, Sixel, iTerm2), install **[cfi](https://github.com/alexm-dev/cfi)** - a lightweight companion CLI built by the author of runa.
     * If `cfi` is detected in your `PATH` and your terminal supports native graphics, image previews work automatically with no extra configuration.
+    * You can force a protocol or disable image previews via `display.preview_options.image` in `runa.toml` (Windows Terminal requires `image = "sixel"`).
     * Without it (or with unsupported terminals / multiplexers), `runa` falls back to its normal file previews.
 
 ## Roadmap

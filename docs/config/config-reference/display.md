@@ -209,7 +209,7 @@ Selects how image previews are rendered via `cfi` (requires `cfi` installed and 
 - `"kitty"`, `"sixel"` or `"iterm2"` forces that protocol via `cfi -p` (useful for terminals or setups where detection fails). Only force a protocol your terminal supports.
 - `"none"` disables image previews even when `cfi` is installed.
 
-_Note: Windows Terminal might need to set `image = "sixel"` for image previews to work._
+_Note: Windows Terminal requires setting `image = "sixel"` for image previews to work._
 
 #### `archive`
 

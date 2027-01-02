@@ -3,7 +3,7 @@
 %global cargo_install_lib 0
 
 Name:           runa
-Version:        0.16.3
+Version:        0.17.0
 Release:        1%{?dist}
 Summary:        Fast and lightweight terminal file manager
 
@@ -46,6 +46,9 @@ Highly configurable and lightweight.
 %{_bindir}/rn
 
 %changelog
+* Sat Jan 02 2027 Alexandros McCray <alexandros@amccray.com> - 0.17.0-1
+- Update to 0.17.0
+
 * Sun Dec 20 2026 Alexandros McCray <alexandros@amccray.com> - 0.16.3-1
 - Update to 0.16.3
 

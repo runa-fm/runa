@@ -2,16 +2,28 @@
 
 All the changes made to runa are documented here.
 
-## [0.17.0] - UNRELEASED
+## [0.17.0] - 2027-01-02
+
+#### Native pixel image previews via `cfi` and faster directory caching.
 
 ### Added
 - Added native pixel image previews in the preview pane via external [`cfi`](https://github.com/alexm-dev/cfi) integration.
     - Supports `png`, `jpg`, `jpeg`, `webp`, `gif`, `bmp` and `ico` files up to 50mb, automatically falling back to normal previews when `cfi` is unavailable or the terminal is unsupported.
+    - Added `display.preview_options.image` (`"auto"`, `"kitty"`, `"sixel"`, `"iterm2"`, `"none"`) to override or disable the image preview protocol (Windows Terminal requires `image = "sixel"`).
 
 ### Changed
+- Release archives and extracted directories now include the version number (`runa-<version>-<platform>.{tar.gz,zip}`).
 - **Directory cache**:
     - Increased listing cap from 30 to 100.
     - Improved caching performance by removing redundant cache rescans and per-entry path comparisons.
+
+### Internal
+- **Dependencies**:
+    - Updated `jiff` to `1.2.0`
+    - Updated `notify` to `9.0.1`
+    - Updated `rustix` to `1.1.7`
+    - Ran `cargo update`
+    - Updated `codeql-action` to `4.39.7` and `actions/upload-pages-artifact` to `5.0.1`
 
 
 ---

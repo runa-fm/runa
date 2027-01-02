@@ -103,7 +103,7 @@ Some features require external tools to be installed:
 
 - **[bat](https://github.com/sharkdp/bat)** - Fast, syntax-highlighted file previews (optional, highly recommended)
 - **[fd](https://github.com/sharkdp/fd)** - Blazing fast recursive file/folder search (optional, highly recommended)
-- **[cfi](https://github.com/alexm-dev/cfi)** - Native pixel image previews for Kitty, Sixel and iTerm2 terminals (optional, highly recommended)
+- **[cfi](https://github.com/alexm-dev/cfi)** - Lightweight companion CLI built by the author of runa for native pixel image previews on Kitty, Sixel and iTerm2 terminals (optional, highly recommended)
 
 These tools are completely optional. runa falls back to built-in methods if they're not installed.
 

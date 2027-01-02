@@ -131,7 +131,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$TAG" dist/* --title "runa $TAG" --notes-file release_notes.md
+          gh release create "$TAG" dist/* --title "runa ${TAG#v}" --notes-file release_notes.md
 
   docs:
     needs: release
