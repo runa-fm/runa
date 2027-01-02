@@ -144,6 +144,11 @@ wrap = false
 # This does not overwrite every file preview indentation.
 tab_width = 4
 
+# Image preview protocol via `cfi`.
+# Options: "auto", "kitty", "sixel", "iterm2", "none".
+# Only force a protocol your terminal supports. Forcing a unsupported protocol may print raw escape characters.
+image = "auto"
+
 # Show the contents of archives as a tree.
 # Map extensions to a command that prints the paths of an archive, one per line.
 # Windows:

@@ -18,8 +18,12 @@ pub(crate) const MAX_IMAGE_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 /// Image file extensions supported by the image previewer.
 const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico"];
 
-/// Kitty protocol constants for image clearing.
+// Protocols supported by cfi
 const KITTY_PROTOCOL_NAME: &str = "kitty";
+const SIXEL_PROTOCOL_NAME: &str = "sixel";
+const ITERM2_PROTOCOL_NAME: &str = "iterm2";
+
+/// Kitty protocol constants for image clearing.
 const KITTY_DELETE_PLACEMENT: &str = "\x1b_Ga=d,d=i,q=2,i=";
 const KITTY_DELETE_DATA: &str = "\x1b_Ga=d,d=I,q=2,i=";
 const KITTY_APC_END: &str = "\x1b\\";
@@ -38,21 +42,41 @@ fn next_kitty_id() -> u32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImageProtocol {
     Kitty,
-    Other,
+    Sixel,
+    Iterm2,
 }
 
 impl ImageProtocol {
-    pub(crate) fn from_name(name: &str) -> Self {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         if name.eq_ignore_ascii_case(KITTY_PROTOCOL_NAME) {
-            Self::Kitty
+            Some(Self::Kitty)
+        } else if name.eq_ignore_ascii_case(SIXEL_PROTOCOL_NAME) {
+            Some(Self::Sixel)
+        } else if name.eq_ignore_ascii_case(ITERM2_PROTOCOL_NAME) {
+            Some(Self::Iterm2)
         } else {
-            Self::Other
+            None
+        }
+    }
+
+    pub(crate) const fn cfi_arg(self) -> &'static str {
+        match self {
+            Self::Kitty => KITTY_PROTOCOL_NAME,
+            Self::Sixel => SIXEL_PROTOCOL_NAME,
+            Self::Iterm2 => ITERM2_PROTOCOL_NAME,
         }
     }
 
     pub(crate) fn next_id(self) -> Option<u32> {
         (self == Self::Kitty).then(next_kitty_id)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImageMode {
+    Auto,
+    Force(ImageProtocol),
+    Disabled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

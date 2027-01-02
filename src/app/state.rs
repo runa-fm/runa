@@ -27,11 +27,14 @@ use crate::app::{
     keymap::{Action, Keymap, TabAction},
     overlay_stack::{OverlayKind, OverlayStack},
 };
-use crate::config::{Config, commands, display::PreviewMethod};
+use crate::config::{
+    Config, commands,
+    display::{ImagePreview, PreviewMethod},
+};
 use crate::core::{
     listing::{DirListOptions, SortConfig},
     metadata::{FileMetadataCache, MetadataNeeds},
-    preview::{ImageArea, PreviewMode, RenderedImage, is_image_path},
+    preview::{ImageArea, ImageMode, ImageProtocol, PreviewMode, RenderedImage, is_image_path},
     workers::{
         DirRequest, FindCommand, LoadDirTask, MetadataTask, PreviewTask, SortDirTask,
         WorkerResponse, Workers,
@@ -271,6 +274,7 @@ impl AppState {
 
     pub(crate) fn preview_image(&self) -> Option<&RenderedImage> {
         if !self.config.display().preview()
+            || self.config.display().preview_options().image() == ImagePreview::None
             || self.is_trash()
             || self.overlays.top().is_some()
             || matches!(self.actions.mode(), ActionMode::Input { .. })
@@ -940,9 +944,10 @@ impl AppState {
                     }
                 };
                 let (scroll, max_lines) = self.preview.load_window(self.metrics.preview_height);
+                let image_mode = self.image_mode();
 
                 if self.metrics.preview_area.is_some()
-                    && workers.supports_images()
+                    && Self::images_active(image_mode, workers)
                     && is_image_path(&path)
                     && self.preview.loaded_path() == Some(self.nav.current_dir())
                 {
@@ -956,6 +961,7 @@ impl AppState {
                     tab_width,
                     scroll,
                     preview_mode,
+                    image_mode,
                     image_area: self.metrics.preview_area,
                     request_id,
                     tab_id: self.tab_id(),
@@ -1030,6 +1036,24 @@ impl AppState {
             owner: self.config.display().info().owner(),
             #[cfg(unix)]
             group: self.config.display().info().group(),
+        }
+    }
+
+    fn image_mode(&self) -> ImageMode {
+        match self.config.display().preview_options().image() {
+            ImagePreview::Auto => ImageMode::Auto,
+            ImagePreview::Kitty => ImageMode::Force(ImageProtocol::Kitty),
+            ImagePreview::Sixel => ImageMode::Force(ImageProtocol::Sixel),
+            ImagePreview::Iterm2 => ImageMode::Force(ImageProtocol::Iterm2),
+            ImagePreview::None => ImageMode::Disabled,
+        }
+    }
+
+    fn images_active(mode: ImageMode, workers: &Workers) -> bool {
+        match mode {
+            ImageMode::Disabled => false,
+            ImageMode::Auto => workers.supports_images(),
+            ImageMode::Force(_) => os::cfi_binary().is_ok(),
         }
     }
 }

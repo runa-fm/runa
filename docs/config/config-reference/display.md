@@ -198,6 +198,19 @@ Toggle wrapping the bat output to the pane width.
 
 Configure the tab indentation. Applies to both `"internal"` and `"bat"` preview methods.
 
+#### `image`
+
+- **Type**: `string`
+- **Default**: `"auto"`
+- **Options**: `"auto"`, `"kitty"`, `"sixel"`, `"iterm2"`, `"none"`
+
+Selects how image previews are rendered via `cfi` (requires `cfi` installed and in `PATH`):
+- `"auto"` detects the terminals graphics protol automatically and falls back to normal previews when unsupported.
+- `"kitty"`, `"sixel"` or `"iterm2"` forces that protocol via `cfi -p` (useful for terminals or setups where detection fails). Only force a protocol your terminal supports.
+- `"none"` disables image previews even when `cfi` is installed.
+
+_Note: Windows Terminal might need to set `image = "sixel"` for image previews to work._
+
 #### `archive`
 
 - **Type**: `table`

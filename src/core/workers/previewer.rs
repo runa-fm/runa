@@ -10,7 +10,9 @@ use std::thread;
 
 use crossbeam_channel::{Receiver, Sender};
 
-use crate::core::preview::{self, ImageArea, ImageProtocol, PreviewLines, RenderedImage};
+use crate::core::preview::{
+    self, ImageArea, ImageMode, ImageProtocol, PreviewLines, RenderedImage,
+};
 use crate::core::proc;
 use crate::core::workers::{PreviewTask, WorkerResponse};
 use crate::utils::timings;
@@ -37,9 +39,11 @@ pub(super) fn start(
     supports_images: Arc<AtomicBool>,
 ) {
     thread::spawn(move || {
-        let protocol = proc::cfi_protocol().map(|name| ImageProtocol::from_name(&name));
-        supports_images.store(protocol.is_some(), Ordering::Relaxed);
-        let mut cell_px = protocol.and_then(|_| query_cell_px());
+        let detected = proc::cfi_protocol().and_then(|name| ImageProtocol::from_name(&name));
+        supports_images.store(detected.is_some(), Ordering::Relaxed);
+
+        let mut cell_px_queried = detected.is_some();
+        let mut cell_px = detected.and_then(|_| query_cell_px());
 
         let mut next_task = task_rx.recv().ok();
         while let Some(PreviewTask {
@@ -49,19 +53,31 @@ pub(super) fn start(
             tab_width,
             scroll,
             preview_mode,
+            image_mode,
             image_area,
             request_id,
             tab_id,
         }) = next_task
         {
-            if terminal_resized.swap(false, Ordering::Relaxed) && protocol.is_some() {
-                cell_px = query_cell_px();
+            let active_proto = match image_mode {
+                ImageMode::Disabled => None,
+                ImageMode::Auto => detected.map(|proto| (proto, None)),
+                ImageMode::Force(proto) => Some((proto, Some(proto.cfi_arg()))),
+            };
+
+            if terminal_resized.swap(false, Ordering::Relaxed) {
+                cell_px_queried = false;
             }
 
-            let image = if let Some(proto) = protocol
+            if active_proto.is_some() && !cell_px_queried {
+                cell_px = query_cell_px();
+                cell_px_queried = true;
+            }
+
+            let image = if let Some((proto, forced_proto)) = active_proto
                 && let Some(area) = image_area
             {
-                match run_cfi(&path, proto, cell_px, area, &task_rx) {
+                match run_cfi(&path, proto, forced_proto, cell_px, area, &task_rx) {
                     CfiResult::Loaded(image) => Some(image),
                     CfiResult::Fallback => None,
                     CfiResult::Superseded(mut newer) => {
@@ -105,6 +121,7 @@ pub(super) fn start(
 fn run_cfi(
     path: &Path,
     protocol: ImageProtocol,
+    forced_proto: Option<&str>,
     cell_px: Option<(u16, u16)>,
     area: ImageArea,
     task_rx: &Receiver<PreviewTask>,
@@ -115,7 +132,7 @@ fn run_cfi(
 
     let kitty_id = protocol.next_id();
     let area_arg = area.to_arg();
-    let Ok(mut proc) = proc::spawn_cfi(path, &area_arg, cell_px, kitty_id) else {
+    let Ok(mut proc) = proc::spawn_cfi(path, &area_arg, cell_px, kitty_id, forced_proto) else {
         return CfiResult::Fallback;
     };
     let Some(stdout) = proc.stdout.take() else {
@@ -164,7 +181,7 @@ fn run_cfi(
 
 #[cfg(test)]
 mod tests {
-    use crate::core::preview::{PreviewLines, PreviewMode};
+    use crate::core::preview::{ImageMode, PreviewLines, PreviewMode};
     use crate::core::workers::test_support::{TEST_TAB_ID, TEST_TIMEOUT};
     use crate::core::workers::{PreviewTask, WorkerResponse, Workers};
 
@@ -181,6 +198,7 @@ mod tests {
             tab_width: 4,
             scroll: 0,
             preview_mode: PreviewMode::Internal,
+            image_mode: ImageMode::Auto,
             image_area: None,
             request_id: 3,
             tab_id: TEST_TAB_ID,

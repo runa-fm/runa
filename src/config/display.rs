@@ -363,6 +363,17 @@ pub(crate) enum PreviewMethod {
     Bat,
 }
 
+#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ImagePreview {
+    #[default]
+    Auto,
+    Kitty,
+    Sixel,
+    Iterm2,
+    None,
+}
+
 /// Bat style options for file previewing
 /// This enum defines the different styles that can be used with the 'bat' command
 /// - Plain: No line numbers or decorations
@@ -397,6 +408,8 @@ pub(crate) struct PreviewOptions {
     )]
     tab_width: usize,
     #[serde(default)]
+    image: ImagePreview,
+    #[serde(default)]
     archive: HashMap<String, InputKeyLists>,
 }
 
@@ -422,12 +435,14 @@ impl PreviewOptions {
             theme: None,
             wrap: false,
             tab_width: DEFAULT_TAB_WIDTH,
+            image: ImagePreview::Auto,
             archive: HashMap::new(),
         }
     }
 
     crate::getters! {
         tab_width: usize,
+        image: ImagePreview,
     }
 
     #[inline]

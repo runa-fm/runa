@@ -342,11 +342,15 @@ pub(crate) fn spawn_cfi(
     area_arg: &str,
     cell_px: Option<(u16, u16)>,
     id: Option<u32>,
+    protocol: Option<&str>,
 ) -> io::Result<Child> {
     let cfi_bin = os::cfi_binary()?;
 
     let mut cmd = Command::new(cfi_bin);
     cmd.arg("--fast").arg("--area").arg(area_arg);
+    if let Some(protocol) = protocol {
+        cmd.arg("-p").arg(protocol);
+    }
     if let Some((w, h)) = cell_px {
         cmd.arg("--cell-px").arg(format!("{w}x{h}"));
     }
