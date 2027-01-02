@@ -8,7 +8,9 @@ mod archive;
 mod image;
 
 pub(crate) use archive::TreeRow;
-pub(crate) use image::{ImageArea, ImageProtocol, RenderedImage, load_image};
+pub(crate) use image::{
+    ImageArea, ImageProtocol, MAX_IMAGE_OUTPUT_BYTES, RenderedImage, can_load_image,
+};
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;

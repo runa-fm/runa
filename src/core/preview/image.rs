@@ -9,13 +9,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::core::proc;
-
 /// Maximum source image file that can be previewed. (50 mb)
 const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Maximum escape bytes read back from cfi. (4 mb)
-const MAX_IMAGE_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 /// Image file extensions supported by the image previewer.
 const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico"];
@@ -51,6 +49,10 @@ impl ImageProtocol {
             Self::Other
         }
     }
+
+    pub(crate) fn next_id(self) -> Option<u32> {
+        (self == Self::Kitty).then(next_kitty_id)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,10 @@ impl ImageArea {
     pub(crate) const fn is_empty(self) -> bool {
         self.cols == 0 || self.rows == 0
     }
+
+    pub(crate) fn to_arg(self) -> String {
+        format!("{},{},{},{}", self.x, self.y, self.cols, self.rows)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +92,14 @@ pub(crate) struct RenderedImage {
 }
 
 impl RenderedImage {
+    pub(crate) fn new(bytes: Vec<u8>, area: ImageArea, kitty_id: Option<u32>) -> Self {
+        Self {
+            bytes: Arc::from(bytes),
+            area,
+            kitty_id,
+        }
+    }
+
     crate::getters! {
         area: ImageArea,
     }
@@ -119,29 +133,10 @@ fn is_image_path(path: &Path) -> bool {
         .is_some_and(|ext| IMAGE_EXTS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
-pub(crate) fn load_image(
-    path: &Path,
-    protocol: ImageProtocol,
-    cell_px: Option<(u16, u16)>,
-    area: ImageArea,
-) -> Option<RenderedImage> {
+pub(crate) fn can_load_image(path: &Path, area: ImageArea) -> bool {
     if area.is_empty() || !is_image_path(path) {
-        return None;
+        return false;
     }
 
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
-        return None;
-    }
-
-    let kitty_id = (protocol == ImageProtocol::Kitty).then(next_kitty_id);
-    let area_arg = format!("{},{},{},{}", area.x, area.y, area.cols, area.rows);
-    let bytes =
-        proc::preview_cfi(path, &area_arg, cell_px, kitty_id, MAX_IMAGE_OUTPUT_BYTES).ok()?;
-
-    Some(RenderedImage {
-        bytes: Arc::from(bytes),
-        area,
-        kitty_id,
-    })
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_IMAGE_BYTES)
 }

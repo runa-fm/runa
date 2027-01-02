@@ -2,15 +2,25 @@
 //!
 //! This module holds the implementation of the preview worker thread.
 
+use std::io::Read;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use crossbeam_channel::{Receiver, Sender};
 
-use crate::core::preview::{self, ImageProtocol, PreviewLines};
+use crate::core::preview::{self, ImageArea, ImageProtocol, PreviewLines, RenderedImage};
 use crate::core::proc;
 use crate::core::workers::{PreviewTask, WorkerResponse};
+use crate::utils::timings;
+
+enum CfiResult {
+    Loaded(RenderedImage),
+    Fallback,
+    Superseded(PreviewTask),
+    Closed,
+}
 
 fn query_cell_px() -> Option<(u16, u16)> {
     let ws = crossterm::terminal::window_size().ok()?;
@@ -29,7 +39,8 @@ pub(super) fn start(
         let protocol = proc::cfi_protocol().map(|name| ImageProtocol::from_name(&name));
         let mut cell_px = protocol.and_then(|_| query_cell_px());
 
-        while let Ok(PreviewTask {
+        let mut next_task = task_rx.recv().ok();
+        while let Some(PreviewTask {
             path,
             max_lines,
             pane_width,
@@ -39,26 +50,41 @@ pub(super) fn start(
             image_area,
             request_id,
             tab_id,
-        }) = task_rx.recv()
+        }) = next_task
         {
             if terminal_resized.swap(false, Ordering::Relaxed) && protocol.is_some() {
                 cell_px = query_cell_px();
             }
 
-            let (lines, is_eof) = if let Some(proto) = protocol
+            let image = if let Some(proto) = protocol
                 && let Some(area) = image_area
-                && let Some(image) = preview::load_image(&path, proto, cell_px, area)
             {
-                (PreviewLines::Image(image), true)
+                match run_cfi(&path, proto, cell_px, area, &task_rx) {
+                    CfiResult::Loaded(image) => Some(image),
+                    CfiResult::Fallback => None,
+                    CfiResult::Superseded(mut newer) => {
+                        while let Ok(latest) = task_rx.try_recv() {
+                            newer = latest;
+                        }
+                        next_task = Some(newer);
+                        continue;
+                    }
+                    CfiResult::Closed => break,
+                }
             } else {
-                preview::load(
+                None
+            };
+
+            let (lines, is_eof) = match image {
+                Some(image) => (PreviewLines::Image(image), true),
+                None => preview::load(
                     &path,
                     &preview_mode,
                     max_lines,
                     pane_width,
                     tab_width,
                     scroll,
-                )
+                ),
             };
 
             let _ = res_tx.send(WorkerResponse::PreviewLoaded {
@@ -69,8 +95,69 @@ pub(super) fn start(
                 request_id,
                 tab_id,
             });
+            next_task = task_rx.recv().ok();
         }
     });
+}
+
+fn run_cfi(
+    path: &Path,
+    protocol: ImageProtocol,
+    cell_px: Option<(u16, u16)>,
+    area: ImageArea,
+    task_rx: &Receiver<PreviewTask>,
+) -> CfiResult {
+    if !preview::can_load_image(path, area) {
+        return CfiResult::Fallback;
+    }
+
+    let kitty_id = protocol.next_id();
+    let area_arg = area.to_arg();
+    let Ok(mut proc) = proc::spawn_cfi(path, &area_arg, cell_px, kitty_id) else {
+        return CfiResult::Fallback;
+    };
+    let Some(stdout) = proc.stdout.take() else {
+        proc::kill_process_tree(&mut proc);
+        return CfiResult::Fallback;
+    };
+
+    let limit = (preview::MAX_IMAGE_OUTPUT_BYTES as u64).saturating_add(1);
+    let (done_tx, done_rx) = crossbeam_channel::bounded(1);
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.take(limit).read_to_end(&mut bytes);
+        let _ = done_tx.send(bytes);
+    });
+
+    crossbeam_channel::select! {
+        recv(done_rx) -> res => {
+            let Ok(bytes) = res else {
+                proc::kill_process_tree(&mut proc);
+                return CfiResult::Fallback;
+            };
+            if bytes.len() > preview::MAX_IMAGE_OUTPUT_BYTES {
+                proc::kill_process_tree(&mut proc);
+                return CfiResult::Fallback;
+            }
+            match proc.wait() {
+                Ok(status) if status.success() && !bytes.is_empty() => {
+                    CfiResult::Loaded(RenderedImage::new(bytes, area, kitty_id))
+                }
+                _ => CfiResult::Fallback,
+            }
+        }
+        recv(task_rx) -> next => {
+            proc::kill_process_tree(&mut proc);
+            match next {
+                Ok(task) => CfiResult::Superseded(task),
+                Err(_) => CfiResult::Closed,
+            }
+        }
+        default(timings::delay::PREVIEW_COMMAND_TIMEOUT) => {
+            proc::kill_process_tree(&mut proc);
+            CfiResult::Fallback
+        }
+    }
 }
 
 #[cfg(test)]

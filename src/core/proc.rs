@@ -337,13 +337,12 @@ pub(crate) fn cfi_protocol() -> Option<String> {
     (!proto.is_empty()).then(|| proto.to_string())
 }
 
-pub(crate) fn preview_cfi(
+pub(crate) fn spawn_cfi(
     path: &Path,
     area_arg: &str,
     cell_px: Option<(u16, u16)>,
     id: Option<u32>,
-    max_bytes: usize,
-) -> io::Result<Vec<u8>> {
+) -> io::Result<Child> {
     let cfi_bin = os::cfi_binary()?;
 
     let mut cmd = Command::new(cfi_bin);
@@ -360,26 +359,7 @@ pub(crate) fn preview_cfi(
         .stderr(Stdio::null());
 
     own_process_group(&mut cmd);
-
-    let mut proc = cmd.spawn()?;
-    let mut bytes = Vec::new();
-    let limit = (max_bytes as u64).saturating_add(1);
-
-    if let Some(stdout) = proc.stdout.take() {
-        let _ = stdout.take(limit).read_to_end(&mut bytes);
-    }
-
-    if bytes.len() > max_bytes {
-        kill_process_tree(&mut proc);
-        return Err(io::Error::other("cfi output exceeded byte cap"));
-    }
-
-    let status = proc.wait()?;
-    if !status.success() || bytes.is_empty() {
-        return Err(io::Error::other("cfi produced no output"));
-    }
-
-    Ok(bytes)
+    cmd.spawn()
 }
 
 pub(crate) fn preview_command(
